@@ -1,0 +1,82 @@
+import { expect, test } from "bun:test"
+import fs from "fs"
+import os from "os"
+import path from "path"
+import { createSignal } from "solid-js"
+import { createTestRenderer } from "@opentui/core/testing"
+import { render } from "@opentui/solid"
+import {
+  executeBackdropCommand,
+  resetBackdropConfigCache,
+  type BackdropMode,
+  type BackdropView,
+} from "@mitsucode/core/mitsu/backdrop"
+import { MitsuBackdrop } from "../src/component/mitsu-backdrop"
+
+test("MitsuBackdrop renders on home, persists into session, and responds to /bg commands", async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "mitsu-backdrop-tui-"))
+  resetBackdropConfigCache()
+  const setup = await createTestRenderer({ width: 120, height: 34 })
+
+  try {
+    const [view, setView] = createSignal<BackdropView>("home")
+    const [mode, setMode] = createSignal<BackdropMode>("Vibe-Build")
+
+    await render(
+      () => (
+        <box width={120} height={34} position="relative">
+          <MitsuBackdrop view={view()} mode={mode()} configDir={tmpDir} />
+          <box zIndex={1} position="relative" flexGrow={1}>
+            <text>{view() === "home" ? "HOME_SCREEN" : "SESSION_CHAT_SCREEN"}</text>
+          </box>
+        </box>
+      ),
+      setup.renderer,
+    )
+
+    const hasBraille = (frame: string) => /[\u2801-\u28FF]/.test(frame)
+
+    await setup.renderOnce()
+    const homeFrame = setup.captureCharFrame()
+    expect(homeFrame).toContain("HOME_SCREEN")
+    expect(hasBraille(homeFrame)).toBe(true)
+
+    // Switch to active session chat — katana must persist!
+    setView("session")
+    setMode("Sec-Audit")
+    await setup.renderOnce()
+    const sessionFrame = setup.captureCharFrame()
+    expect(sessionFrame).toContain("SESSION_CHAT_SCREEN")
+    expect(hasBraille(sessionFrame)).toBe(true)
+
+    // Verify no rendered line exceeds terminal width (120) or height (34)
+    const lines = sessionFrame.replace(/\n$/, "").split("\n")
+    expect(lines.length).toBeLessThanOrEqual(34)
+    for (const line of lines) {
+      expect(Bun.stringWidth(line)).toBeLessThanOrEqual(120)
+    }
+
+    // /bg persist off hides backdrop in session, keeps it on home
+    executeBackdropCommand("persist off", { configDir: tmpDir })
+    await setup.renderOnce()
+    const hiddenInSession = setup.captureCharFrame()
+    expect(hiddenInSession).toContain("SESSION_CHAT_SCREEN")
+    expect(hasBraille(hiddenInSession)).toBe(false)
+
+    setView("home")
+    await setup.renderOnce()
+    const backOnHome = setup.captureCharFrame()
+    expect(backOnHome).toContain("HOME_SCREEN")
+    expect(hasBraille(backOnHome)).toBe(true)
+
+    // /bg off hides backdrop everywhere
+    executeBackdropCommand("off", { configDir: tmpDir })
+    await setup.renderOnce()
+    const disabledFrame = setup.captureCharFrame()
+    expect(disabledFrame).toContain("HOME_SCREEN")
+    expect(hasBraille(disabledFrame)).toBe(false)
+  } finally {
+    setup.renderer.destroy()
+    fs.rmSync(tmpDir, { recursive: true, force: true })
+  }
+})
