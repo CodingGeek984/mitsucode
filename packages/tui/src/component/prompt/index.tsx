@@ -2219,12 +2219,19 @@ export function Prompt(props: PromptProps) {
                         flash={theme.decrease(theme.text.feedback.warning.base, 2)}
                       />
                       <Show when={retryState()}>
-                        {(retry) => (
-                          <text fg={theme.text.feedback.warning.base} wrapMode="none" truncate flexShrink={1}>
-                            · ⚠ {retrySeconds() > 0 ? `Retrying in ${retrySeconds()}s` : "Retrying"} (attempt{" "}
-                            {retry().attempt}): {retry().message}
-                          </text>
-                        )}
+                        {(retry) => {
+                          const retryNum = () => Math.max(1, retry().attempt - 1)
+                          const shortMsg = () => {
+                            const firstLine = retry().message.split(/\r?\n/, 1)[0]?.trim() ?? ""
+                            return firstLine.length > 72 ? `${firstLine.slice(0, 71)}…` : firstLine
+                          }
+                          return (
+                            <text fg={theme.text.feedback.warning.base} wrapMode="none" truncate flexShrink={1}>
+                              · ⚠ Reconnecting ({retryNum()}/2){retrySeconds() > 0 ? ` in ${retrySeconds()}s` : "..."}
+                              {shortMsg() ? ` — ${shortMsg()}` : ""}
+                            </text>
+                          )
+                        }}
                       </Show>
                     </box>
                   </Match>

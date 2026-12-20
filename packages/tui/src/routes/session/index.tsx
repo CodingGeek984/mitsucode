@@ -26,7 +26,7 @@ import { Spinner, SPINNER_FRAMES } from "../../component/spinner"
 import { TopStatusBar } from "../../component/top-status-bar"
 import { sessionContextRadar } from "../../util/context-radar"
 import { checkContextWarning } from "@mitsucode/core/mitsu/context-radar"
-import { collectChangedFiles, getAutoAuditConfig, runAutoAudit } from "@mitsucode/core/mitsu/auto-audit"
+import { consumeModifiedFiles, getAutoAuditConfig, runAutoAudit } from "@mitsucode/core/mitsu/auto-audit"
 import { PatchDiff } from "../../component/patch-diff"
 import { useTheme, useThemes } from "../../context/theme"
 import {
@@ -359,16 +359,25 @@ export function Session(props: {
     const dir = location()?.directory
     if (!dir) return
     if (!getAutoAuditConfig(dir).autoAudit) return
-    const changed = collectChangedFiles(dir)
+    // Only auto-audit files actually modified during this turn (avoid spamming on greetings in dirty git repos).
+    const changed = consumeModifiedFiles(dir)
     if (changed.length === 0) return
-    void runAutoAudit(dir, { files: changed }).then((report) => {
-      toast.show({
-        variant: report.summary.total === 0 ? "success" : "warning",
-        title: "Auto-Audit",
-        message: report.message,
-        duration: 7000,
+    void runAutoAudit(dir, { files: changed })
+      .then((report) => {
+        toast.show({
+          variant: report.summary.total === 0 ? "success" : "warning",
+          title: "Auto-Audit",
+          message: report.message,
+          duration: 7000,
+        })
       })
-    })
+      .catch((error) => {
+        toast.show({
+          variant: "warning",
+          title: "Auto-Audit",
+          message: error instanceof Error ? error.message : String(error),
+        })
+      })
   })
 
   const scrollAcceleration = createMemo(() => getScrollAcceleration(config))

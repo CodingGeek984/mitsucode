@@ -30,7 +30,7 @@ const DANGER_RULES: readonly GuardRule[] = [
     ruleId: "DESTRUCTIVE_RM_SYSTEM",
     reason: "Destructive recursive deletion targeting root, home, wildcard, parent, or system directory",
     pattern:
-      /\brm\s+(?:-[a-zA-Z]*r[a-zA-Z]*f[a-zA-Z]*|-[a-zA-Z]*f[a-zA-Z]*r[a-zA-Z]*|(?:-[a-zA-Z]*r[a-zA-Z]*\s+-[a-zA-Z]*f[a-zA-Z]*)|(?:-[a-zA-Z]*f[a-zA-Z]*\s+-[a-zA-Z]*r[a-zA-Z]*)|--recursive[^\n]*--force|--force[^\n]*--recursive)(?:\s+--no-preserve-root)?\s+(?:\/(?:\*|\s|$|;|&|\|)|~(?:\/\*?|\/|\s|$|;|&|\|)|\*|\.\.(?:\/\*?|\/|\s|$|;|&|\|)|\/(?:etc|usr|var|boot|home|bin|sbin|lib|sys|proc|dev)(?:\/|\s|$|;|&|\|))/,
+      /\brm\s+(?:-[a-zA-Z]*r[a-zA-Z]*f[a-zA-Z]*|-[a-zA-Z]*f[a-zA-Z]*r[a-zA-Z]*|(?:-[a-zA-Z]*r[a-zA-Z]*\s+-[a-zA-Z]*f[a-zA-Z]*)|(?:-[a-zA-Z]*f[a-zA-Z]*\s+-[a-zA-Z]*r[a-zA-Z]*)|--recursive[^\n]*--force|--force[^\n]*--recursive)(?:\s+--no-preserve-root)?\s+(?:\/(?:\*|\s|$|;|&|\|)|~(?:\/\*?|\/|\s|$|;|&|\|)|\*|\.\.(?:\/[^\s;|&]*|\s|$|;|&|\|)|\/(?:etc|usr|var|boot|home|bin|sbin|lib|sys|proc|dev)(?:\/|\s|$|;|&|\|))/,
   },
   {
     level: "DANGER",
@@ -66,15 +66,16 @@ const DANGER_RULES: readonly GuardRule[] = [
   {
     level: "DANGER",
     ruleId: "SYSTEM_SECRET_ACCESS",
-    reason: "Direct access to SSH keys (~/.ssh/) or system password shadow file (/etc/shadow)",
-    pattern: /(?:~|\$HOME|\/home\/[^/\s]+|\/root)\/\.ssh(?:\/|\b)|\/etc\/shadow\b/,
+    reason: "Direct access to SSH/AWS/Kube/GPG credentials or system password shadow file (/etc/shadow)",
+    pattern:
+      /(?:~|\$HOME|\/home\/[^/\s]+|\/root)\/(?:\.ssh|\.aws\/credentials|\.kube\/config|\.gnupg|\.netrc)(?:\/|\b)|\/etc\/shadow\b/,
   },
   {
     level: "DANGER",
     ruleId: "ENV_EXFILTRATION",
-    reason: "Potential exfiltration of .env secrets over network tool",
+    reason: "Potential exfiltration of .env or environment secrets over network tool",
     pattern:
-      /(?:\b(?:curl|wget|nc|ncat)\b[^\n]*\.env(?:\.[a-zA-Z0-9_-]+)?\b|\.env(?:\.[a-zA-Z0-9_-]+)?\b[^\n]*\|\s*(?:curl|wget|nc|ncat)\b)/i,
+      /(?:\b(?:curl|wget|nc|ncat)\b[^\n]*\.env(?:\.[a-zA-Z0-9_-]+)?\b|(?:\.env(?:\.[a-zA-Z0-9_-]+)?\b|\b(?:printenv|env)\b)[^\n]*\|\s*(?:curl|wget|nc|ncat)\b)/i,
   },
 ]
 
@@ -272,6 +273,13 @@ export function formatGuardBlocked(evaluation: GuardEvaluation): string {
   return `[MitsuCode GUARD BLOCKED] Rule: ${evaluation.ruleId} — ${evaluation.reason}. Command was not executed.`
 }
 
+function redactCommandSecrets(command: string): string {
+  return command
+    .replace(/(Bearer\s+)[A-Za-z0-9._\-+/=]{8,}/gi, "$1[REDACTED]")
+    .replace(/\b(sk-[A-Za-z0-9_-]{8,}|ghp_[A-Za-z0-9]{16,}|gsk_[A-Za-z0-9]{16,})\b/g, "[REDACTED]")
+    .replace(/\b([A-Z0-9_]*(?:API_KEY|SECRET|TOKEN|PASSWORD)=)([^\s;|&'"]+)/gi, "$1[REDACTED]")
+}
+
 export function logGuardEvent(
   workspaceRoot: string,
   entry: {
@@ -290,7 +298,7 @@ export function logGuardEvent(
     fs.mkdirSync(dir, { recursive: true })
     const logPath = path.join(dir, "guard.log")
     const timestamp = new Date().toISOString()
-    const sanitizedCommand = entry.command.replace(/\s+/g, " ").trim()
+    const sanitizedCommand = redactCommandSecrets(entry.command.replace(/\s+/g, " ").trim())
     const line = `[${timestamp}] [${entry.outcome}] mode=${entry.mode} level=${entry.level} rule=${entry.ruleId} matched=${JSON.stringify(entry.matched)} reason=${JSON.stringify(entry.reason)} cmd=${JSON.stringify(sanitizedCommand)}\n`
     fs.appendFileSync(logPath, line, "utf8")
   } catch {

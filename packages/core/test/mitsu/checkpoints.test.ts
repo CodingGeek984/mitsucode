@@ -104,4 +104,26 @@ describe("mitsu/checkpoints (no .git required)", () => {
       fs.rmSync(tmp, { recursive: true, force: true })
     }
   })
+
+  test("restores the oldest checkpoint safely even when at maxCheckpoints capacity", () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "mitsucode-cp-oldest-"))
+    try {
+      const target = path.join(tmp, "app.ts")
+      fs.writeFileSync(target, "v0\n", "utf8")
+      const oldest = createManualCheckpoint(tmp, "oldest", { files: [target], maxCheckpoints: 3 })
+
+      fs.writeFileSync(target, "v1\n", "utf8")
+      createManualCheckpoint(tmp, "cp1", { files: [target], maxCheckpoints: 3 })
+
+      fs.writeFileSync(target, "v2\n", "utf8")
+      createManualCheckpoint(tmp, "cp2", { files: [target], maxCheckpoints: 3 })
+
+      fs.writeFileSync(target, "v3-current\n", "utf8")
+      const res = restoreCheckpoint(tmp, oldest.id, { maxCheckpoints: 3 })
+      expect(res.restoredFiles).toEqual(["app.ts"])
+      expect(fs.readFileSync(target, "utf8")).toBe("v0\n")
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true })
+    }
+  })
 })

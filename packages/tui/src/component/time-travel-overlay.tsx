@@ -157,6 +157,15 @@ export function TimeTravelOverlay() {
 
   const wide = createMemo(() => dimensions().width >= 96)
   const listHeight = createMemo(() => Math.max(6, Math.min(16, dimensions().height - 14)))
+  const pageRows = createMemo(() => (wide() ? listHeight() : Math.max(4, Math.floor(listHeight() / 2))))
+  const scrollOffset = createMemo(() => {
+    const total = records().length
+    const page = pageRows()
+    if (total <= page) return 0
+    const idx = selectedIndex()
+    return Math.max(0, Math.min(idx - Math.floor(page / 2), total - page))
+  })
+  const visibleRecords = createMemo(() => records().slice(scrollOffset(), scrollOffset() + pageRows()))
 
   return (
     <box
@@ -176,7 +185,7 @@ export function TimeTravelOverlay() {
             TIME-TRAVEL CHECKPOINTS
           </text>
           <text fg={RGBA.fromHex("#71717a")} wrapMode="none">
-            {records().length} saved (max 25)
+            {records().length > 0 ? `${selectedIndex() + 1}/${records().length} · ` : ""}max 25
           </text>
         </box>
         <Show when={confirming()}>
@@ -207,9 +216,10 @@ export function TimeTravelOverlay() {
             borderColor={RGBA.fromHex("#27272a")}
             paddingRight={wide() ? 1 : 0}
           >
-            <For each={records().slice(0, listHeight())}>
+            <For each={visibleRecords()}>
               {(item, index) => {
-                const isSelected = () => index() === selectedIndex()
+                const absIndex = () => scrollOffset() + index()
+                const isSelected = () => absIndex() === selectedIndex()
                 const modeColor = () =>
                   item.mode === "Sec-Audit" ? RGBA.fromHex("#ef4444") : RGBA.fromHex("#38bdf8")
                 return (
@@ -222,7 +232,7 @@ export function TimeTravelOverlay() {
                     paddingRight={1}
                     onMouseUp={() => {
                       setConfirming(false)
-                      setSelectedIndex(index())
+                      setSelectedIndex(absIndex())
                     }}
                   >
                     <text fg={RGBA.fromHex("#71717a")} flexShrink={0} wrapMode="none">

@@ -1406,13 +1406,21 @@ function App() {
           // Default: /audit or /audit diff
           const changed = collectChangedFiles(dir)
           const files = changed.length > 0 ? changed : collectWorkspaceFiles(dir)
-          void runAutoAudit(dir, { files }).then((report) => {
-            toast.show({
-              variant: report.summary.total === 0 ? "success" : "warning",
-              title: "MitsuCode Audit",
-              message: report.message,
+          void runAutoAudit(dir, { files })
+            .then((report) => {
+              toast.show({
+                variant: report.summary.total === 0 ? "success" : "warning",
+                title: "MitsuCode Audit",
+                message: report.message,
+              })
             })
-          })
+            .catch((error) => {
+              toast.show({
+                variant: "error",
+                title: "MitsuCode Audit failed",
+                message: error instanceof Error ? error.message : String(error),
+              })
+            })
         },
       },
       {
@@ -1470,14 +1478,22 @@ function App() {
         run: (input?: string) => {
           const dir = location.ref?.directory ?? data.location.default()?.directory ?? process.cwd()
           const label = (input ?? "").trim() || "Manual checkpoint"
-          const files = collectChangedFiles(dir)
-          const agentName = local.agent.current()?.name ?? "Vibe-Build"
-          const record = createManualCheckpoint(dir, label, { files, mode: agentName })
-          toast.show({
-            variant: "success",
-            title: `Checkpoint saved (${record.id})`,
-            message: `"${record.promptSummary}" · ${record.files.length} file(s)`,
-          })
+          try {
+            const files = collectChangedFiles(dir)
+            const agentName = local.agent.current()?.name ?? "Vibe-Build"
+            const record = createManualCheckpoint(dir, label, { files, mode: agentName })
+            toast.show({
+              variant: "success",
+              title: `Checkpoint saved (${record.id})`,
+              message: `"${record.promptSummary}" · ${record.files.length} file(s)`,
+            })
+          } catch (error) {
+            toast.show({
+              variant: "error",
+              title: "Checkpoint failed",
+              message: error instanceof Error ? error.message : String(error),
+            })
+          }
         },
       },
       {
@@ -1489,13 +1505,21 @@ function App() {
           const dir = location.ref?.directory ?? data.location.default()?.directory ?? process.cwd()
           const arg = (input ?? "").trim().toLowerCase()
           const format = arg === "json" ? "json" : "md"
-          const exported = exportSecurityReport(dir, format)
-          toast.show({
-            variant: exported.data.verdict === "CRITICAL RISK" ? "error" : exported.data.verdict === "NEEDS HARDENING" ? "warning" : "success",
-            title: `Security Report (${format.toUpperCase()})`,
-            message: exported.summary,
-            duration: 9000,
-          })
+          try {
+            const exported = exportSecurityReport(dir, format)
+            toast.show({
+              variant: exported.data.verdict === "CRITICAL RISK" ? "error" : exported.data.verdict === "NEEDS HARDENING" ? "warning" : "success",
+              title: `Security Report (${format.toUpperCase()})`,
+              message: exported.summary,
+              duration: 9000,
+            })
+          } catch (error) {
+            toast.show({
+              variant: "error",
+              title: "Security Report failed",
+              message: error instanceof Error ? error.message : String(error),
+            })
+          }
         },
       },
       {

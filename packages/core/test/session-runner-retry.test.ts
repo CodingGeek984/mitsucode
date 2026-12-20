@@ -226,4 +226,14 @@ describe("toSessionError", () => {
   test("explains the stale trust store on a certificate failure", () => {
     expect(toSessionError(certificate).message).toContain("opencode service restart")
   })
+
+  test("strips raw multi-line stack traces from provider error messages", () => {
+    const leaky = new AIError({
+      reason: new AIError.Provider({
+        problem: "internal",
+        message: "Upstream gateway failed\n    at httpFailure (/path/executor.ts:151:10)\n    at run (/path/llm.ts:99:5)",
+      }),
+    })
+    expect(toSessionError(leaky).message).toBe("Upstream gateway failed")
+  })
 })

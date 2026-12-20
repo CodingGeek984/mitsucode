@@ -209,10 +209,17 @@ function withSwitchHint(error: SessionError.Error): SessionError.Error {
   return { ...error, message: `${trimmed}${sep}${SWITCH_OR_CONNECT_HINT}` }
 }
 
+function sanitizeErrorMessage(message: string): string {
+  const withoutStack = message.replace(/\n\s+at\s+[\s\S]*$/, "").trim()
+  return withoutStack || message.trim()
+}
+
 function providerError(type: string, reason: AIError["reason"]): SessionError.Error {
   const status = reason.http?.status
   const retryAfterMs = "retryAfterMs" in reason ? reason.retryAfterMs : undefined
-  const message = Object.entries(tokenSharingMessages).find(([code]) => reason.body?.includes(code))?.[1] ?? reason.message
+  const rawMessage =
+    Object.entries(tokenSharingMessages).find(([code]) => reason.body?.includes(code))?.[1] ?? reason.message
+  const message = sanitizeErrorMessage(rawMessage)
   return {
     type,
     message: ModelRetry.isCertificateFailure(reason) ? message + CERTIFICATE_HINT : message,

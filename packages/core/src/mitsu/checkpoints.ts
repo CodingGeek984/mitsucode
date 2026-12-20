@@ -60,11 +60,23 @@ function saveCheckpoints(workspaceRoot: string, records: readonly CheckpointReco
   return sorted
 }
 
-function rotateCheckpoints(workspaceRoot: string, records: CheckpointRecord[], max = MAX_CHECKPOINTS): CheckpointRecord[] {
+function rotateCheckpoints(
+  workspaceRoot: string,
+  records: CheckpointRecord[],
+  max = MAX_CHECKPOINTS,
+  preserveId?: string,
+): CheckpointRecord[] {
   const sorted = [...records].sort((a, b) => b.timestamp.localeCompare(a.timestamp))
   if (sorted.length <= max) return sorted
   const keep = sorted.slice(0, max)
   const drop = sorted.slice(max)
+  if (preserveId && !keep.some((item) => item.id === preserveId)) {
+    const idx = drop.findIndex((item) => item.id === preserveId)
+    if (idx !== -1) {
+      const preserved = drop.splice(idx, 1)[0]!
+      keep.push(preserved)
+    }
+  }
   for (const item of drop) {
     try {
       fs.rmSync(path.join(checkpointsDir(workspaceRoot), item.id), { recursive: true, force: true })
@@ -188,6 +200,7 @@ export function createManualCheckpoint(
     readonly files?: readonly string[]
     readonly mode?: string
     readonly maxCheckpoints?: number
+    readonly preserveId?: string
   },
 ): CheckpointRecord {
   const root = path.resolve(workspaceRoot)
@@ -206,7 +219,12 @@ export function createManualCheckpoint(
   }
   const records = loadCheckpoints(root)
   records.unshift(record)
-  const rotated = rotateCheckpoints(root, records, options?.maxCheckpoints ?? MAX_CHECKPOINTS)
+  const rotated = rotateCheckpoints(
+    root,
+    records,
+    options?.maxCheckpoints ?? MAX_CHECKPOINTS,
+    options?.preserveId,
+  )
   saveCheckpoints(root, rotated)
   return record
 }
@@ -232,10 +250,12 @@ export function restoreCheckpoint(
   }
 
   // 1. Create automatic Pre-Rollback Backup of current state for all files in target.
+  // Preserve target.id during rotation so rolling back to the oldest checkpoint never deletes its snapshot first.
   const backup = createManualCheckpoint(root, `[Pre-Rollback Backup] before ${target.id}`, {
     files: target.files.map((item) => item.path),
     mode: target.mode,
     maxCheckpoints: options?.maxCheckpoints ?? MAX_CHECKPOINTS,
+    preserveId: target.id,
   })
 
   // 2. Apply rollback: restore existedBefore files, delete newly created files.

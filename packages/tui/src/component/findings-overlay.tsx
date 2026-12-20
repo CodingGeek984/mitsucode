@@ -146,6 +146,13 @@ export function FindingsOverlay() {
           message: report.message,
         })
       })
+      .catch((error) => {
+        toast.show({
+          variant: "error",
+          title: "Scan failed",
+          message: error instanceof Error ? error.message : String(error),
+        })
+      })
       .finally(() => setScanning(false))
   }
 
@@ -165,6 +172,15 @@ export function FindingsOverlay() {
 
   const wide = createMemo(() => dimensions().width >= 96)
   const listHeight = createMemo(() => Math.max(6, Math.min(16, dimensions().height - 14)))
+  const pageRows = createMemo(() => (wide() ? listHeight() : Math.max(4, Math.floor(listHeight() / 2))))
+  const scrollOffset = createMemo(() => {
+    const total = visible().length
+    const page = pageRows()
+    if (total <= page) return 0
+    const idx = selectedIndex()
+    return Math.max(0, Math.min(idx - Math.floor(page / 2), total - page))
+  })
+  const visibleSlice = createMemo(() => visible().slice(scrollOffset(), scrollOffset() + pageRows()))
 
   return (
     <box
@@ -199,6 +215,11 @@ export function FindingsOverlay() {
               SCANNING...
             </text>
           </Show>
+          <Show when={visible().length > 0}>
+            <text fg={RGBA.fromHex("#71717a")} wrapMode="none">
+              {selectedIndex() + 1}/{visible().length}
+            </text>
+          </Show>
           <text fg={RGBA.fromHex("#71717a")} wrapMode="none">
             FILTER: <span style={{ fg: RGBA.fromHex("#38bdf8") }}>{filter()}</span>
           </text>
@@ -226,9 +247,10 @@ export function FindingsOverlay() {
             borderColor={RGBA.fromHex("#27272a")}
             paddingRight={wide() ? 1 : 0}
           >
-            <For each={visible().slice(0, listHeight())}>
+            <For each={visibleSlice()}>
               {(item, index) => {
-                const isSelected = () => index() === selectedIndex()
+                const absIndex = () => scrollOffset() + index()
+                const isSelected = () => absIndex() === selectedIndex()
                 return (
                   <box
                     flexDirection="row"
@@ -237,7 +259,7 @@ export function FindingsOverlay() {
                     backgroundColor={isSelected() ? RGBA.fromHex("#18181b") : undefined}
                     paddingLeft={1}
                     paddingRight={1}
-                    onMouseUp={() => setSelectedIndex(index())}
+                    onMouseUp={() => setSelectedIndex(absIndex())}
                   >
                     <text fg={severityColor(item.severity)} attributes={TextAttributes.BOLD} flexShrink={0} wrapMode="none">
                       {severityShort(item.severity)}
