@@ -78,7 +78,8 @@ const Root = Spec.make(
       ? OPENCODE_CLI_NAME
       : "mitsucode",
   {
-    description: "MitsuCode command line interface — rapid vibe-coding & built-in AppSec auditing",
+    description:
+      "MitsuCode CLI — turbo-dev AI agent (/verify, /pin, /review, /commit, .mitsu/commands/) & zero-token Pro AppSec suite (/scan, /deps, /probe, /audit-report)",
     params: {
       ...ServerParams,
       ...PermissionParams,
