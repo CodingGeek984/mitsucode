@@ -135,7 +135,7 @@ Git-free per-turn file snapshots stored in `.mitsucode/checkpoints/` (automatic 
 
 ---
 
-## Storage Paths (Isolated from OpenCode)
+## Storage Paths
 
 - **Config**: `~/.config/mitsucode` (override with `MITSUCODE_CONFIG_DIR`) — includes `fallback.json`, `verify.json`, `backdrop.json`, `commands/*.md`
 - **Data & Logs**: `~/.local/share/mitsucode`

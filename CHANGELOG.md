@@ -1,6 +1,6 @@
 # Changelog
 
-Release notes for OpenCode V2, newest first.
+Release notes for MitsuCode (including upstream base history), newest first.
 
 ## v2.5.1 — 2026-12-09
 

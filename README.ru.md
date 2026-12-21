@@ -1,114 +1,84 @@
-<p align="center">
-  <a href="https://opencode.ai">
-    <picture>
-      <source srcset=".github/assets/logo-ornate-dark.svg" media="(prefers-color-scheme: dark)">
-      <source srcset=".github/assets/logo-ornate-light.svg" media="(prefers-color-scheme: light)">
-      <img src=".github/assets/logo-ornate-light.svg" alt="OpenCode logo">
-    </picture>
-  </a>
-</p>
-<p align="center">Открытый AI-агент для программирования.</p>
-<p align="center">
-  <a href="https://opencode.ai/discord"><img alt="Discord" src="https://img.shields.io/discord/1391832426048651334?style=flat-square&label=discord" /></a>
-  <a href="https://www.npmjs.com/package/@opencode/cli"><img alt="npm" src="https://img.shields.io/npm/v/@opencode/cli?style=flat-square" /></a>
-  <a href="https://github.com/anomalyco/opencode/actions/workflows/release.yml"><img alt="Build status" src="https://img.shields.io/github/actions/workflow/status/anomalyco/opencode/release.yml?style=flat-square&branch=dev" /></a>
-</p>
+# MitsuCode
 
-<p align="center">
-  <a href="README.md">English</a> |
-  <a href="README.zh.md">简体中文</a> |
-  <a href="README.zht.md">繁體中文</a> |
-  <a href="README.ko.md">한국어</a> |
-  <a href="README.de.md">Deutsch</a> |
-  <a href="README.es.md">Español</a> |
-  <a href="README.fr.md">Français</a> |
-  <a href="README.it.md">Italiano</a> |
-  <a href="README.da.md">Dansk</a> |
-  <a href="README.ja.md">日本語</a> |
-  <a href="README.pl.md">Polski</a> |
-  <a href="README.ru.md">Русский</a> |
-  <a href="README.bs.md">Bosanski</a> |
-  <a href="README.ar.md">العربية</a> |
-  <a href="README.no.md">Norsk</a> |
-  <a href="README.br.md">Português (Brasil)</a> |
-  <a href="README.th.md">ไทย</a> |
-  <a href="README.tr.md">Türkçe</a> |
-  <a href="README.uk.md">Українська</a> |
-  <a href="README.bn.md">বাংলা</a> |
-  <a href="README.gr.md">Ελληνικά</a> |
-  <a href="README.vi.md">Tiếng Việt</a>
-</p>
+**MitsuCode** — быстрый терминальный AI-агент для разработки со встроенной проверкой безопасности приложений (AppSec), локальным статическим аудитом за 0 токенов, защитой команд (`GUARD`), изоляцией рабочей директории (`SCOPE`) и автоматическим переключением провайдеров (`/fallback`).
 
-[![OpenCode Terminal UI](services/site/public/v1/docs/assets/lander/screenshot.png)](https://opencode.ai)
+[English](./README.md) · **Русский**
 
 ---
 
-### Установка
+## Быстрый старт
+
+### Требования
+- [Bun](https://bun.sh/) `>= 1.4`
+- Терминал Linux / macOS с поддержкой truecolor
+
+### Установка и локальная сборка
 
 ```bash
-# YOLO
-curl -fsSL https://opencode.ai/v2/install | bash
+# Полная установка: зависимости, typecheck core/tui и лаунчер ~/.local/bin/mitsucode
+bash scripts/install.sh
 
-# Менеджеры пакетов
-npm i -g @opencode/cli@latest      # или bun/pnpm/yarn
-brew install anomalyco/tap/opencode-v2 # macOS и Linux (рекомендуем, всегда актуально)
-brew install opencode              # macOS и Linux (официальная формула brew, обновляется реже)
-sudo pacman -S opencode            # Arch Linux (Stable)
-paru -S opencode-beta              # Arch Linux (Latest from AUR)
-mise use -g opencode               # любая ОС
-nix run github:anomalyco/opencode  # Nix
+# Или пересборка и обновление ссылки из существующего репозитория
+bun run build:release
 ```
 
-> [!TIP]
-> Перед установкой удалите версии старше 0.1.x.
-
-### Десктопное приложение (BETA)
-
-OpenCode также доступен как десктопное приложение. Скачайте его с [opencode.ai/download](https://opencode.ai/download).
-
-| Платформа             | Загрузка                           |
-| --------------------- | ---------------------------------- |
-| macOS (Apple Silicon) | `opencode-desktop-mac-arm64.dmg`   |
-| macOS (Intel)         | `opencode-desktop-mac-x64.dmg`     |
-| Windows               | `opencode-desktop-win-x64.exe`     |
-| Linux                 | `.deb`, `.rpm` или AppImage        |
+Запуск MitsuCode в любой директории проекта:
 
 ```bash
-# macOS (Homebrew)
-brew install --cask opencode-desktop
+mitsucode
+mitsucode --version
+mitsucode --help
 ```
 
-#### Каталог установки
+Создайте компактный паспорт проекта (`MITSU.md`), чтобы MitsuCode с первого хода понимал ваш стек, команды и структуру репозитория:
 
-Скрипт установки устанавливает OpenCode в `$HOME/.opencode/bin`.
-
-### Agents
-
-В OpenCode есть два встроенных агента, между которыми можно переключаться клавишей `Tab`.
-
-- **build** - По умолчанию, агент с полным доступом для разработки
-- **plan** - Агент только для чтения для анализа и изучения кода
-  - По умолчанию запрещает редактирование файлов
-  - Запрашивает разрешение перед выполнением bash-команд
-  - Идеален для изучения незнакомых кодовых баз или планирования изменений
-
-Также включен сабагент **general** для сложных поисков и многошаговых задач.
-Он используется внутренне и может быть вызван в сообщениях через `@general`.
-
-Подробнее об [agents](https://opencode.ai/docs/agents).
-
-### Документация
-
-Больше информации о том, как настроить OpenCode: [**наши docs**](https://opencode.ai/docs).
-
-### Вклад
-
-Если вы хотите внести вклад в OpenCode, прочитайте [contributing docs](./CONTRIBUTING.md) перед тем, как отправлять pull request.
-
-### Разработка на базе OpenCode
-
-Если вы делаете проект, связанный с OpenCode, и используете "opencode" как часть имени (например, "opencode-dashboard" или "opencode-mobile"), добавьте примечание в README, чтобы уточнить, что проект не создан командой OpenCode и не аффилирован с нами.
+```text
+/init
+```
 
 ---
 
-**Присоединяйтесь к нашему сообществу** [Discord](https://discord.gg/opencode) | [X.com](https://x.com/opencode)
+## Основные возможности
+
+### Два режима работы (`shift+tab`)
+- **Vibe-Build** — быстрая реализация фич, рефакторинг и точечные исправления с безопасными настройками по умолчанию.
+- **Sec-Audit** — режим AppSec-аудита (только чтение) для поиска уязвимостей OWASP Top 10, утечек секретов, инъекций и проблем контроля доступа.
+
+### Локальный стек безопасности за 0 токенов (`/scan`, `/deps`, `/probe`, `/audit-report`, `ctrl+f`)
+Все находки консолидируются в интерактивной панели `ctrl+f` с быстрым AI-исправлением (`Enter` / `h`):
+- **SAST и поиск секретов (`/scan` · `[LOCAL]`)**: паттерны + энтропия Шеннона для API-ключей, токенов, PEM-ключей, `.env`, SQL/NoSQL-инъекций, Path Traversal, SSRF, небезопасной десериализации, слабой криптографии, `eval`/`new Function`, XSS и CORS.
+- **Аудит зависимостей и контейнеров (`/deps` · `[DEPS]` + `[DOCKER]`)**: разбор `package.json`, `bun.lock`, `package-lock.json`, `requirements.txt`, `pyproject.toml`, `go.mod` с пакетным запросом CVE через **OSV.dev**, плюс локальная проверка `Dockerfile*` и `docker-compose*.yml`.
+- **Локальный DAST-пробер (`/probe <url>` · `[PROBE]`)**: строго ограничен `localhost`, `127.0.0.1` и `[::1]` — проверяет заголовки безопасности, CORS, cookies, отладочные баннеры и открытые чувствительные пути.
+- **Pre-commit защита от утечки секретов (`/guard hook install` и `mitsucode scan --staged`)**.
+- **Сводный отчёт (`/audit-report`)**: экспорт всех находок в `SECURITY_AUDIT.md`.
+
+### Ускоренный рабочий процесс
+- **Smart Output Pruning** и **Pinned Context (`/pin`, `/unpin`, `/pins`)**: автоматическое сжатие старых тяжёлых выводов инструментов с защитой закреплённых файлов.
+- **Auto-Verify Loop (`/verify`)**: автозапуск проверок проекта (`typecheck`/`lint`/`test`, `pytest`, `go test`) за 0 токенов при успехе и авто-исправление (до 3 итераций) при ошибке.
+- **Smart Git (`/review`, `/commit`)**: локальный `/scan` изменённых строк перед ревью и коммитом (жёсткая блокировка коммита при утечке секретов или `CRITICAL`).
+- **Пользовательские slash-макросы**: `.mitsu/commands/*.md` и `~/.config/mitsucode/commands/*.md`.
+
+### Авто-фоллбэк провайдеров (`/fallback`)
+- Конфигурация в `~/.config/mitsucode/fallback.json` или через `/fallback add <provider/model>`.
+- Автоматическое переключение на следующий настроенный провайдер при HTTP `429`, лимитах, таймаутах и ошибках `5xx` без потери контекста диалога.
+
+### Защита команд (`GUARD`), изоляция (`SCOPE`) и чекпоинты (`ctrl+t`)
+- `/guard [status|on|strict|off|hook install]` — классификация shell-команд (`SAFE` / `WARN` / `DANGER`) с журналом `.mitsucode/guard.log`.
+- `/scope [status|lock|unlock|allow|deny|init]` — строгая граница рабочей директории и защита `.env`/секретов.
+- `ctrl+t` / `/rollback` / `/checkpoint` — локальные снимки файлов по ходам в `.mitsucode/checkpoints/`.
+- `/bg [status|katana|off|persist|dim|normal|bright]` — управление фоновой катаной терминала.
+
+---
+
+## Пути хранения данных
+
+- **Конфигурация**: `~/.config/mitsucode` (переопределяется через `MITSUCODE_CONFIG_DIR`) — `fallback.json`, `verify.json`, `backdrop.json`, `commands/*.md`
+- **Данные и логи**: `~/.local/share/mitsucode`
+- **Кэш**: `~/.cache/mitsucode`
+- **Состояние проекта**: `MITSU.md`, `SECURITY_AUDIT.md`, `.mitsu/commands/*.md`, `.mitsucode/`
+
+---
+
+## Лицензия
+
+См. [LICENSE](./LICENSE).
