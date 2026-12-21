@@ -638,6 +638,23 @@ const Root = Spec.make(
         ),
       },
     }),
+    Spec.make("scan", {
+      description: "Run instant 0-token local security scan (SAST & secret detection)",
+      params: {
+        directory: Argument.String("directory").pipe(
+          Argument.withDescription("Directory to scan (defaults to current working directory)"),
+          Argument.optional,
+        ),
+        staged: Flag.Boolean("staged").pipe(
+          Flag.withDescription("Scan only git-staged changes (used by pre-commit hook)"),
+          Flag.withDefault(false),
+        ),
+        json: Flag.Boolean("json").pipe(
+          Flag.withDescription("Output scan results as JSON"),
+          Flag.withDefault(false),
+        ),
+      },
+    }),
     Spec.make("serve", {
       description: "Start the v2 API and web server",
       params: {

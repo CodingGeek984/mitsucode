@@ -3,7 +3,7 @@ import path from "path"
 import { getGuardMode, type GuardMode } from "./guardrails.js"
 import { getScopeConfig, type ScopeConfig } from "./scope.js"
 import { loadFindings } from "./findings-store.js"
-import { maskSecret, type Finding, type FindingSeverity } from "./scanner.js"
+import { maskSecret, type Finding, type FindingSeverity, type FindingSource } from "./scanner.js"
 
 export type ReportVerdict = "PASS" | "NEEDS HARDENING" | "CRITICAL RISK"
 export type ReportFormat = "md" | "json"
@@ -45,6 +45,14 @@ export interface ExportedReport {
 }
 
 const SEVERITIES: readonly FindingSeverity[] = ["CRITICAL", "HIGH", "MEDIUM", "LOW"]
+
+export function formatFindingSourceTag(source: FindingSource): string {
+  if (source === "static") return "[LOCAL]"
+  if (source === "deps") return "[DEPS]"
+  if (source === "docker") return "[DOCKER]"
+  if (source === "probe") return "[PROBE]"
+  return "[AI]"
+}
 
 function formatTimestampForFilename(date: Date): string {
   const pad = (n: number) => String(n).padStart(2, "0")
@@ -163,6 +171,17 @@ export function renderMarkdownReport(data: SecurityAuditReportData): string {
     "| --- | ---: | ---: | ---: |",
     ...data.summaryTable.map((row) => `| ${row.severity} | ${row.open} | ${row.fixed} | ${row.ignored} |`),
     "",
+    "### Findings by Scanner Source",
+    "",
+    "| Source | Open | Fixed | Ignored |",
+    "| --- | ---: | ---: | ---: |",
+    ...(["static", "deps", "docker", "probe", "sec-audit"] as const).map((source) => {
+      const open = data.openFindings.filter((f) => f.source === source).length
+      const fixed = data.remediatedFindings.filter((f) => f.source === source).length
+      const ignored = data.ignoredFindings.filter((f) => f.source === source).length
+      return `| ${formatFindingSourceTag(source)} | ${open} | ${fixed} | ${ignored} |`
+    }),
+    "",
     "## Open Vulnerabilities",
     "",
   ]
@@ -173,17 +192,17 @@ export function renderMarkdownReport(data: SecurityAuditReportData): string {
     for (const item of data.openFindings) {
       const lineRange = item.lineEnd !== item.lineStart ? `${item.lineStart}-${item.lineEnd}` : `${item.lineStart}`
       lines.push(
-        `### [${item.severity}] ${item.title}`,
+        `### [${item.severity}] ${formatFindingSourceTag(item.source)} ${item.title}`,
         "",
-        `- **File**: \`${item.file}:${lineRange}\``,
+        `- **File / Target**: \`${item.file}:${lineRange}\``,
         `- **Category**: ${item.category}`,
-        `- **Rule**: \`${item.ruleId}\` (source: \`${item.source}\`)`,
+        `- **Rule**: \`${item.ruleId}\` (${formatFindingSourceTag(item.source)})`,
         `- **Snippet**:`,
         "```",
         item.snippet,
         "```",
         `- **Risk**: ${item.description}`,
-        `- **Recommendation**: ${item.recommendation}`,
+        `- **Remediation Steps**: ${item.recommendation}`,
         "",
       )
     }
@@ -239,4 +258,19 @@ export function exportSecurityReport(
   const relPath = path.relative(root, filePath).replace(/\\/g, "/")
   const summary = `Verdict: ${data.verdict} · Open: ${data.openFindings.length} · Fixed: ${data.remediatedFindings.length} · Saved: ${relPath}`
   return { format, filePath, data, summary }
+}
+
+export const SECURITY_AUDIT_MD_FILENAME = "SECURITY_AUDIT.md"
+
+/**
+ * Exports all current findings ([LOCAL], [DEPS], [DOCKER], [PROBE], [AI])
+ * into `<workspaceRoot>/SECURITY_AUDIT.md` for `/audit-report`.
+ */
+export function exportAuditReportMd(workspaceRoot: string, now = new Date()): ExportedReport {
+  const root = path.resolve(workspaceRoot)
+  const data = collectSecurityAuditReport(root, now)
+  const filePath = path.join(root, SECURITY_AUDIT_MD_FILENAME)
+  fs.writeFileSync(filePath, renderMarkdownReport(data), "utf8")
+  const summary = `Verdict: ${data.verdict} · Open: ${data.openFindings.length} · Fixed: ${data.remediatedFindings.length} · Saved: ${SECURITY_AUDIT_MD_FILENAME}`
+  return { format: "md", filePath, data, summary }
 }

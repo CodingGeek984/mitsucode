@@ -37,7 +37,19 @@ function severityShort(severity: FindingSeverity): string {
 }
 
 function sourceBadge(source: Finding["source"]): string {
-  return source === "static" ? "[LOCAL]" : "[AI]"
+  if (source === "static") return "[LOCAL]"
+  if (source === "deps") return "[DEPS]"
+  if (source === "docker") return "[DOCKER]"
+  if (source === "probe") return "[PROBE]"
+  return "[AI]"
+}
+
+function sourceColor(source: Finding["source"]): RGBA {
+  if (source === "static") return RGBA.fromHex("#38bdf8")
+  if (source === "deps") return RGBA.fromHex("#f59e0b")
+  if (source === "docker") return RGBA.fromHex("#22d3ee")
+  if (source === "probe") return RGBA.fromHex("#f43f5e")
+  return RGBA.fromHex("#a78bfa")
 }
 
 export function FindingsOverlay() {
@@ -236,7 +248,7 @@ export function FindingsOverlay() {
         fallback={
           <box paddingTop={2} paddingBottom={2}>
             <text fg={RGBA.fromHex("#71717a")}>
-              No open security findings. Run /scan (0 tokens) or /audit to scan workspace.
+              No open security findings. Run /scan, /deps, or /probe (0 tokens) to scan workspace.
             </text>
           </box>
         }
@@ -269,7 +281,7 @@ export function FindingsOverlay() {
                       {severityShort(item.severity)}
                     </text>
                     <text
-                      fg={item.source === "static" ? RGBA.fromHex("#38bdf8") : RGBA.fromHex("#a78bfa")}
+                      fg={sourceColor(item.source)}
                       flexShrink={0}
                       wrapMode="none"
                     >
@@ -308,7 +320,7 @@ export function FindingsOverlay() {
                     [{item().severity}]
                   </text>
                   <text
-                    fg={item().source === "static" ? RGBA.fromHex("#38bdf8") : RGBA.fromHex("#a78bfa")}
+                    fg={sourceColor(item().source)}
                     attributes={TextAttributes.BOLD}
                     wrapMode="none"
                   >

@@ -4,7 +4,7 @@ import path from "path"
 
 export type FindingSeverity = "CRITICAL" | "HIGH" | "MEDIUM" | "LOW"
 export type FindingStatus = "OPEN" | "FIXED" | "IGNORED"
-export type FindingSource = "static" | "sec-audit"
+export type FindingSource = "static" | "deps" | "docker" | "probe" | "sec-audit"
 
 export interface Finding {
   readonly id: string
@@ -190,7 +190,17 @@ const CODE_RULES: readonly StaticRule[] = [
     description: "Dynamic variables are interpolated or concatenated directly into an SQL query string.",
     recommendation: "Use parameterized queries / prepared statements (e.g. $1, ?, or ORM query builders).",
     pattern:
-      /(?:`[^`]*\b(?:SELECT|INSERT\s+INTO|UPDATE|DELETE\s+FROM)\b[^`]*\$\{[^}]+\}[^`]*`|["'][^"']*\b(?:SELECT|INSERT\s+INTO|UPDATE|DELETE\s+FROM)\b[^"']*["']\s*\+\s*[A-Za-z_$][\w$.]*|f["'][^"']*\b(?:SELECT|INSERT\s+INTO|UPDATE|DELETE\s+FROM)\b[^"']*\{[^}]+\}[^"']*["'])/i,
+      /(?:`[^`]*\b(?:SELECT|INSERT\s+INTO|UPDATE|DELETE\s+FROM)\b[^`]*\$\{[^}]+\}[^`]*`|["'][^"']*\b(?:SELECT|INSERT\s+INTO|UPDATE|DELETE\s+FROM)\b[^"']*["']\s*\+\s*[A-Za-z_$][\w$.]*|f["'][^"']*\b(?:SELECT|INSERT\s+INTO|UPDATE|DELETE\s+FROM)\b[^"']*\{[^}]+\}[^"']*["']|["'][^"']*\b(?:SELECT|INSERT\s+INTO|UPDATE|DELETE\s+FROM)\b[^"']*(?:%s|\{\})[^"']*["']\s*(?:%|\.format\s*\())/i,
+  },
+  {
+    ruleId: "NOSQL_INJECTION",
+    severity: "HIGH",
+    category: "A03:2021 Injection (NoSQL)",
+    title: "Potential NoSQL Injection ($where or unvalidated request object in query)",
+    description: "Passing raw request objects or $where expressions directly into NoSQL queries allows operator injection.",
+    recommendation: "Validate and cast query fields explicitly (e.g. String(req.body.email)) and avoid $where.",
+    pattern:
+      /(?:\.\$where\b|["']\$where["']\s*:|\.(?:find|findOne|findOneAndUpdate|deleteMany|updateMany|aggregate)\s*\(\s*(?:req\.(?:body|query|params)|\{[^}]*\$regex[^}]*req\.(?:body|query|params)))/,
   },
   {
     ruleId: "COMMAND_INJECTION",
@@ -262,13 +272,75 @@ const CODE_RULES: readonly StaticRule[] = [
     ruleId: "PATH_TRAVERSAL_USER_INPUT",
     severity: "HIGH",
     category: "A01:2021 Broken Access Control",
-    title: "Potential Path Traversal from request input",
-    description: "User-controlled request data (req.params/query/body) flows directly into a filesystem path operation.",
-    recommendation: "Resolve the path against a fixed base directory, validate containment, and reject '..' traversal.",
+    title: "Potential Path Traversal from request/user input",
+    description: "User-controlled request data flows directly into a filesystem path or open() operation without normalization.",
+    recommendation: "Resolve the path against a fixed base directory, check startsWith(baseDir), and reject '..' traversal.",
     pattern:
-      /\b(?:readFile|readFileSync|writeFile|writeFileSync|createReadStream|sendFile|unlink|unlinkSync|join|resolve)\s*\([^)]*req\.(?:params|query|body)\b/,
+      /(?:\b(?:readFile|readFileSync|writeFile|writeFileSync|createReadStream|sendFile|unlink|unlinkSync|join|resolve)\s*\([^)]*(?:req\.(?:params|query|body)|request\.(?:args|form|json)|ctx\.req\.(?:param|query))|\bopen\s*\([^)]*(?:request\.(?:args|form|json)|user_?path|filename\s*\+))/,
+    exclude: /\b(?:path\.basename|os\.path\.basename|sanitizePath|safeResolve)\b/,
+  },
+  {
+    ruleId: "SSRF_UNVALIDATED_URL",
+    severity: "HIGH",
+    category: "A10:2021 Server-Side Request Forgery (SSRF)",
+    title: "Potential SSRF via unvalidated request URL in outbound HTTP call",
+    description: "An outbound HTTP client (fetch/axios/requests/urllib) receives a URL derived directly from request input.",
+    recommendation: "Validate URL protocol (http/https only), enforce an explicit host allowlist, and block private/loopback/metadata IPs.",
+    pattern:
+      /\b(?:fetch|axios(?:\.(?:get|post|put|delete|request))?|requests\.(?:get|post|put|delete|request)|urllib\.request\.urlopen|http\.get|https\.get)\s*\(\s*(?:req\.(?:query|body|params)|request\.(?:args|form|json)|ctx\.req\.(?:query|param)|`[^`]*\$\{[^}]*req\.(?:query|body|params))/,
+  },
+  {
+    ruleId: "UNSAFE_DESERIALIZATION",
+    severity: "CRITICAL",
+    category: "A08:2021 Software & Data Integrity Failures",
+    title: "Unsafe deserialization (pickle.loads / yaml.load without SafeLoader)",
+    description: "Deserializing untrusted data with pickle, marshal, or yaml.load() without SafeLoader enables arbitrary code execution.",
+    recommendation: "Use JSON or `yaml.safe_load()` / `yaml.load(..., Loader=yaml.SafeLoader)` instead of unsafe deserializers.",
+    pattern:
+      /(?:\b(?:c?pickle|marshal)\.loads?\s*\(|\byaml\.load\s*\((?![^)]*(?:SafeLoader|CSafeLoader|BaseLoader))|\bnode-serialize\b|\bunserialize\s*\()/,
+  },
+  {
+    ruleId: "WEAK_CIPHER_DEPRECATED",
+    severity: "HIGH",
+    category: "A02:2021 Cryptographic Failures",
+    title: "Deprecated or weak cipher algorithm (createCipher / DES / RC4 / ECB)",
+    description: "Legacy ciphers (createCipher, DES, RC4, AES-ECB) lack authentication or use weak key derivation.",
+    recommendation: "Use authenticated encryption such as AES-256-GCM (`createCipheriv` with random IV) or ChaCha20-Poly1305.",
+    pattern:
+      /(?:\bcreateCipher\s*\(|\bcreateCipheriv\s*\(\s*["'`](?:des|rc4|aes-\d+-ecb)["'`])/i,
   },
 ]
+
+const ENTROPY_SUSPICIOUS_ASSIGN_RE =
+  /\b([A-Za-z0-9_]*(?:secret|token|api[_-]?key|access[_-]?key|private[_-]?key|auth[_-]?key|password|passwd|dsn|credential|webhook|bearer)[A-Za-z0-9_]*)\s*[:=]\s*["'`]([^"'`\s]{16,160})["'`]/i
+const ENTROPY_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+const ENTROPY_PURE_HEX_HASH_RE = /^(?:sha(?:1|256|384|512)[-:]?)?[0-9a-f]{32,128}$/i
+const ENTROPY_PLACEHOLDER_RE =
+  /(?:changeme|example|placeholder|dummy|sample|your[_-]|test[_-]?|fake[_-]?|mock[_-]?|xxxx|\*{3,}|replace[_-]?me|insert[_-]?here|process\.env|os\.environ|\$\{[^}]+\}|\{\{[^}]+\}\})/i
+const ENTROPY_PATH_OR_SAFE_URL_RE = /^(?:\/[\w./-]+|https?:\/\/[^:@\s]+\/[\w./-]*)$/i
+
+export function computeShannonEntropy(value: string): number {
+  if (!value) return 0
+  const freq = new Map<string, number>()
+  for (const ch of value) {
+    freq.set(ch, (freq.get(ch) ?? 0) + 1)
+  }
+  let entropy = 0
+  const len = value.length
+  for (const count of freq.values()) {
+    const p = count / len
+    entropy -= p * Math.log2(p)
+  }
+  return entropy
+}
+
+function isLikelyFalsePositiveEntropyValue(val: string): boolean {
+  if (ENTROPY_UUID_RE.test(val)) return true
+  if (ENTROPY_PURE_HEX_HASH_RE.test(val)) return true
+  if (ENTROPY_PLACEHOLDER_RE.test(val)) return true
+  if (ENTROPY_PATH_OR_SAFE_URL_RE.test(val)) return true
+  return false
+}
 
 export function toPosixPath(filePath: string): string {
   return filePath.replace(/\\/g, "/")
@@ -529,9 +601,11 @@ export function scanContent(filePath: string, content: string, nowOrOptions?: st
       continue
     }
 
+    let lineMatchedSecret = false
     for (const rule of rules) {
       if (!rule.pattern.test(rawLine)) continue
       if (rule.exclude?.test(rawLine)) continue
+      if (rule.secret) lineMatchedSecret = true
       const snippet = rule.secret ? maskSecret(trimmed) : trimmed.slice(0, 200)
       const id = createFindingId(normalizedFile, rule.ruleId, snippet)
       if (seen.has(id)) continue
@@ -553,6 +627,44 @@ export function scanContent(filePath: string, content: string, nowOrOptions?: st
         createdAt: now,
         updatedAt: now,
       })
+    }
+
+    // Shannon entropy secret detector for high-entropy suspicious credential assignments
+    if (!lineMatchedSecret) {
+      const entropyMatch = ENTROPY_SUSPICIOUS_ASSIGN_RE.exec(rawLine)
+      if (entropyMatch) {
+        const keyName = entropyMatch[1]!
+        const value = entropyMatch[2]!
+        if (!isLikelyFalsePositiveEntropyValue(value)) {
+          const entropy = computeShannonEntropy(value)
+          const minEntropy = value.length >= 20 ? 3.7 : 4.0
+          if (entropy >= minEntropy) {
+            const maskedSnippet = trimmed.replace(value, `${value.slice(0, 4)}***REDACTED***`).slice(0, 200)
+            const ruleId = "SECRET_HIGH_ENTROPY"
+            const id = createFindingId(normalizedFile, ruleId, `${keyName}::${maskedSnippet}`)
+            if (!seen.has(id)) {
+              seen.add(id)
+              findings.push({
+                id,
+                severity: "CRITICAL",
+                category: "A02:2021 Cryptographic Failures / High-Entropy Secret",
+                ruleId,
+                title: `High-entropy secret literal assigned to ${keyName} (H=${entropy.toFixed(2)})`,
+                file: normalizedFile,
+                lineStart: idx + 1,
+                lineEnd: idx + 1,
+                snippet: maskedSnippet,
+                description: `Suspicious assignment to \`${keyName}\` has high Shannon entropy (${entropy.toFixed(2)} bits/char), strongly indicating a real hardcoded credential or DSN.`,
+                recommendation: "Rotate the secret immediately and load it from environment variables or a secret manager.",
+                status: "OPEN",
+                source: "static",
+                createdAt: now,
+                updatedAt: now,
+              })
+            }
+          }
+        }
+      }
     }
   }
 

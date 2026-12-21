@@ -114,7 +114,10 @@ import { executeInitCommand } from "@mitsucode/core/mitsu/project-init"
 import { clearFixedFindings } from "@mitsucode/core/mitsu/findings-store"
 import { formatContextReport } from "@mitsucode/core/mitsu/context-radar"
 import { createManualCheckpoint } from "@mitsucode/core/mitsu/checkpoints"
-import { exportSecurityReport } from "@mitsucode/core/mitsu/report"
+import { exportAuditReportMd, exportSecurityReport } from "@mitsucode/core/mitsu/report"
+import { runDepsAndDockerAudit } from "@mitsucode/core/mitsu/deps-docker"
+import { runLocalProbe } from "@mitsucode/core/mitsu/probe"
+import { installPreCommitHook } from "@mitsucode/core/mitsu/precommit-hook"
 import {
   executeBackdropCommand,
   getBackdropConfig,
@@ -1266,7 +1269,19 @@ function App() {
         category: "Security",
         run: (input?: string) => {
           const dir = location.ref?.directory ?? data.location.default()?.directory ?? process.cwd()
-          const arg = (input ?? "").trim().toLowerCase()
+          const raw = (input ?? "").trim()
+          const parts = raw.toLowerCase().split(/\s+/).filter(Boolean)
+          const arg = parts[0] ?? ""
+          if (arg === "hook" && parts[1] === "install") {
+            const res = installPreCommitHook(dir)
+            toast.show({
+              variant: res.ok ? "success" : "error",
+              title: res.ok ? "Pre-commit guard installed" : "Pre-commit hook failed",
+              message: res.message,
+              duration: 8000,
+            })
+            return
+          }
           if (!arg || arg === "status") {
             const current = getGuardMode(dir)
             const desc =
@@ -1291,7 +1306,7 @@ function App() {
           toast.show({
             variant: "warning",
             title: "Usage: /guard",
-            message: "Expected: /guard status | on | strict | off",
+            message: "Expected: /guard status | on | strict | off | hook install",
           })
         },
       },
@@ -1574,6 +1589,115 @@ function App() {
             toast.show({
               variant: "error",
               title: "Checkpoint failed",
+              message: error instanceof Error ? error.message : String(error),
+            })
+          }
+        },
+      },
+      {
+        name: "mitsu.deps",
+        title: "Dependency CVE (OSV.dev) & Docker security audit — 0 tokens (/deps)",
+        slash: { name: "deps" },
+        category: "Security",
+        run: () => {
+          const dir = location.ref?.directory ?? data.location.default()?.directory ?? process.cwd()
+          toast.show({
+            variant: "info",
+            title: "Running /deps audit...",
+            message: "Checking manifests via OSV.dev (6s timeout, 1h cache) + local Docker rules [0 tokens].",
+            duration: 4000,
+          })
+          void runDepsAndDockerAudit(dir)
+            .then((report) => {
+              toast.show({
+                variant: report.summary.total === 0 ? "success" : "warning",
+                title: "DEPS + DOCKER Audit [0 tokens]",
+                message: report.message,
+                duration: 9000,
+              })
+              dialog.setSize("xlarge")
+              dialog.replace(() => <FindingsOverlay />)
+            })
+            .catch((error) => {
+              toast.show({
+                variant: "error",
+                title: "DEPS audit failed",
+                message: error instanceof Error ? error.message : String(error),
+              })
+            })
+        },
+      },
+      {
+        name: "mitsu.probe",
+        title: "Localhost-only live DAST HTTP prober — 0 tokens (/probe <http://localhost:PORT>)",
+        slash: { name: "probe", arguments: true as const },
+        category: "Security",
+        run: (input?: string) => {
+          const dir = location.ref?.directory ?? data.location.default()?.directory ?? process.cwd()
+          const target = (input ?? "").trim()
+          if (!target) {
+            toast.show({
+              variant: "warning",
+              title: "Usage: /probe <url>",
+              message: "Provide a localhost URL, e.g. /probe http://localhost:3000 (external hosts are blocked).",
+            })
+            return
+          }
+          void runLocalProbe(dir, target)
+            .then((report) => {
+              if (report.blocked) {
+                toast.show({
+                  variant: "error",
+                  title: "PROBE Blocked by GUARD",
+                  message: report.message,
+                  duration: 9000,
+                })
+                return
+              }
+              toast.show({
+                variant: !report.ok ? "error" : report.findings.length === 0 ? "success" : "warning",
+                title: "Local DAST Probe [0 tokens]",
+                message: report.message,
+                duration: 9000,
+              })
+              if (report.ok && report.findings.length > 0) {
+                dialog.setSize("xlarge")
+                dialog.replace(() => <FindingsOverlay />)
+              }
+            })
+            .catch((error) => {
+              toast.show({
+                variant: "error",
+                title: "Probe failed",
+                message: error instanceof Error ? error.message : String(error),
+              })
+            })
+        },
+      },
+      {
+        name: "mitsu.audit-report",
+        title: "Export all findings ([LOCAL]/[DEPS]/[DOCKER]/[PROBE]/[AI]) to SECURITY_AUDIT.md (/audit-report)",
+        slash: { name: "audit-report" },
+        category: "Security",
+        run: () => {
+          const dir = location.ref?.directory ?? data.location.default()?.directory ?? process.cwd()
+          try {
+            const exported = exportAuditReportMd(dir)
+            toast.show({
+              variant:
+                exported.data.verdict === "CRITICAL RISK"
+                  ? "error"
+                  : exported.data.verdict === "NEEDS HARDENING"
+                    ? "warning"
+                    : "success",
+              title: "SECURITY_AUDIT.md exported",
+              message: exported.summary,
+              duration: 9000,
+            })
+          } catch (error) {
+            toast.show({
+              variant: "error",
+              title: "Audit report export failed",
               message: error instanceof Error ? error.message : String(error),
             })
           }
