@@ -41,7 +41,7 @@ test("MitsuBackdrop renders on home, persists into session, and responds to /bg 
     expect(homeFrame).toContain("HOME_SCREEN")
     expect(hasBraille(homeFrame)).toBe(true)
 
-    // Switch to active session chat — katana must persist!
+    // Switch to active session chat — katana must persist with identical Braille geometry!
     setView("session")
     setMode("Sec-Audit")
     await setup.renderOnce()
@@ -49,10 +49,14 @@ test("MitsuBackdrop renders on home, persists into session, and responds to /bg 
     expect(sessionFrame).toContain("SESSION_CHAT_SCREEN")
     expect(hasBraille(sessionFrame)).toBe(true)
 
+    // Every line below the top foreground label must be character-for-character identical between Home and Session
+    const homeLines = homeFrame.replace(/\n$/, "").split("\n")
+    const sessionLines = sessionFrame.replace(/\n$/, "").split("\n")
+    expect(sessionLines.slice(1)).toEqual(homeLines.slice(1))
+
     // Verify no rendered line exceeds terminal width (120) or height (34)
-    const lines = sessionFrame.replace(/\n$/, "").split("\n")
-    expect(lines.length).toBeLessThanOrEqual(34)
-    for (const line of lines) {
+    expect(sessionLines.length).toBeLessThanOrEqual(34)
+    for (const line of sessionLines) {
       expect(Bun.stringWidth(line)).toBeLessThanOrEqual(120)
     }
 

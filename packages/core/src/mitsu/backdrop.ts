@@ -210,10 +210,13 @@ export function computeBackdropFrame(input: {
     }
   }
 
-  const frameKey = `${safeWidth}x${safeHeight}:${input.view}:${config.intensity}`
+  // Frame geometry and colors are view-invariant: keyed solely by root terminal dimensions and intensity
+  const frameKey = `${safeWidth}x${safeHeight}:${config.intensity}`
   const cachedFrame = frameCache.get(frameKey)
   if (cachedFrame) {
-    return cachedFrame.mode === input.mode ? cachedFrame : { ...cachedFrame, mode: input.mode }
+    return cachedFrame.view === input.view && cachedFrame.mode === input.mode
+      ? cachedFrame
+      : { ...cachedFrame, view: input.view, mode: input.mode }
   }
 
   const rows = renderKatanaBackdrop(safeWidth, safeHeight, palette)
@@ -311,7 +314,7 @@ export function executeBackdropCommand(
         ok: true,
         variant: "success",
         title: "Backdrop persist: always",
-        message: "Katana backdrop stays visible in active chat sessions (auto-dimmed).",
+        message: "Katana backdrop stays visible in active chat sessions with locked geometry and colors.",
         config: cfg,
       }
     }

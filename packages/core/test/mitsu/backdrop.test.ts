@@ -51,101 +51,128 @@ describe("mitsu/backdrop-art", () => {
     }
   })
 
-  test("resolves neutral steel-and-crimson palettes with 0% blue for home and session", () => {
+  test("resolves identical dark-steel-and-crimson palette with 0% blue for home and session", () => {
     const homeVibe = resolveBackdropPalette("home", "Vibe-Build", "normal")
     const homeAudit = resolveBackdropPalette("home", "Sec-Audit", "normal")
     const sessionVibe = resolveBackdropPalette("session", "Vibe-Build", "normal")
     const sessionAudit = resolveBackdropPalette("session", "Sec-Audit", "normal")
 
-    expect(homeVibe.steel).toEqual(["#26262d", "#3a3a44", "#52525f", "#6e6e7e", "#8f8fa0", "#b2b2c2"])
-    expect(homeVibe.crimson).toEqual(["#7f1d1d", "#b91c1c", "#ef4444"])
-    expect(homeVibe.shadow).toBe("#26262d")
-    expect(homeVibe.edge).toBe("#b2b2c2")
+    expect(homeVibe.steel).toEqual(["#24242b", "#353540", "#494957", "#606072", "#7c7c90", "#9c9cb0"])
+    expect(homeVibe.crimson).toEqual(["#881318", "#c81e24", "#ef4444"])
+    expect(homeVibe.shadow).toBe("#24242b")
+    expect(homeVibe.edge).toBe("#9c9cb0")
     expect(homeVibe.accent).toBe("#ef4444")
-    expect(homeAudit.steel).toEqual(homeVibe.steel)
 
-    expect(sessionVibe.steel).toEqual(["#1a1a20", "#25252d", "#32323d", "#41414f", "#525263", "#656578"])
-    expect(sessionVibe.crimson).toEqual(["#4c1418", "#751b21", "#9e242a"])
-    expect(sessionVibe.shadow).toBe("#1a1a20")
-    expect(sessionVibe.edge).toBe("#656578")
-    expect(sessionVibe.accent).toBe("#9e242a")
-    expect(sessionAudit.steel).toEqual(sessionVibe.steel)
+    // Home and Session palettes must be 100% identical across all modes
+    expect(homeAudit).toEqual(homeVibe)
+    expect(sessionVibe).toEqual(homeVibe)
+    expect(sessionAudit).toEqual(homeVibe)
 
-    const subtle = resolveBackdropPalette("home", "Vibe-Build", "subtle")
-    const vivid = resolveBackdropPalette("home", "Vibe-Build", "vivid")
-    expect(subtle.blade).not.toBe(homeVibe.blade)
-    expect(vivid.blade).not.toBe(homeVibe.blade)
-    expect(subtle.blade).not.toBe(vivid.blade)
-    expect(subtle.crimson[1]).not.toBe(homeVibe.crimson[1])
-    expect(vivid.crimson[1]).not.toBe(homeVibe.crimson[1])
+    const subtleHome = resolveBackdropPalette("home", "Vibe-Build", "subtle")
+    const subtleSession = resolveBackdropPalette("session", "Sec-Audit", "subtle")
+    const vividHome = resolveBackdropPalette("home", "Vibe-Build", "vivid")
+    const vividSession = resolveBackdropPalette("session", "Sec-Audit", "vivid")
+    expect(subtleSession).toEqual(subtleHome)
+    expect(vividSession).toEqual(vividHome)
+    expect(subtleHome.blade).not.toBe(homeVibe.blade)
+    expect(vividHome.blade).not.toBe(homeVibe.blade)
+    expect(subtleHome.blade).not.toBe(vividHome.blade)
+    expect(subtleHome.crimson[1]).not.toBe(homeVibe.crimson[1])
+    expect(vividHome.crimson[1]).not.toBe(homeVibe.crimson[1])
   })
 
-  test("renders 180x50 katana with >=85% width coverage, 0 blue cells, crimson accents, and 0 center UI artifacts", () => {
-    const frame = computeBackdropFrame({
+  test("renders identical 180x50 katana in home and session with 15%..20% crimson, <3% blade red, 0 blue, and 0 center artifacts", () => {
+    const homeFrame = computeBackdropFrame({
       width: 180,
       height: 50,
       view: "home",
       mode: "Vibe-Build",
       config: DEFAULT_BACKDROP_CONFIG,
     })
+    const sessionFrame = computeBackdropFrame({
+      width: 180,
+      height: 50,
+      view: "session",
+      mode: "Sec-Audit",
+      config: DEFAULT_BACKDROP_CONFIG,
+    })
 
-    expect(frame.visible).toBe(true)
-    expect(frame.layout).toBe("full")
+    expect(homeFrame.visible).toBe(true)
+    expect(homeFrame.layout).toBe("full")
+    expect(sessionFrame.visible).toBe(true)
+    expect(sessionFrame.layout).toBe("full")
 
-    let minX = 180
-    let maxX = -1
-    let activeCells = 0
-    let blueCells = 0
-    let crimsonCells = 0
-    let bladeActiveCells = 0
-    let bladeRedCells = 0
-    let nonBrailleCells = 0
-    let centerArtifacts = 0
+    // Pixel-for-pixel identical geometry, Braille strings, spans, and colors between Home and Session
+    expect(sessionFrame.palette).toEqual(homeFrame.palette)
+    expect(sessionFrame.rows).toBe(homeFrame.rows)
+    expect(sessionFrame.rows.length).toBe(homeFrame.rows.length)
 
-    for (const row of frame.rows) {
-      let col = row.x
-      for (const span of row.spans) {
-        const hex = span.color.slice(1)
-        const r = Number.parseInt(hex.slice(0, 2), 16)
-        const g = Number.parseInt(hex.slice(2, 4), 16)
-        const b = Number.parseInt(hex.slice(4, 6), 16)
-        const isBlue = b - Math.max(r, g) > 20
-        const isCrimson = span.role === "a" || r - Math.max(g, b) > 35
+    const analyze = (frame: typeof homeFrame) => {
+      let minX = 180
+      let maxX = -1
+      let activeCells = 0
+      let blueCells = 0
+      let crimsonCells = 0
+      let bladeActiveCells = 0
+      let bladeRedCells = 0
+      let nonBrailleCells = 0
+      let centerArtifacts = 0
 
-        for (const ch of span.text) {
-          if (ch !== " ") {
-            activeCells++
-            const code = ch.charCodeAt(0)
-            if (code < 0x2801 || code > 0x28ff) nonBrailleCells++
-            if (col < minX) minX = col
-            if (col > maxX) maxX = col
-            if (isBlue) blueCells++
-            if (isCrimson) crimsonCells++
-            if (col >= 56 && col <= 124 && row.y >= 27 && row.y <= 30) {
-              centerArtifacts++
+      for (const row of frame.rows) {
+        let col = row.x
+        for (const span of row.spans) {
+          const hex = span.color.slice(1)
+          const r = Number.parseInt(hex.slice(0, 2), 16)
+          const g = Number.parseInt(hex.slice(2, 4), 16)
+          const b = Number.parseInt(hex.slice(4, 6), 16)
+          const isBlue = b - Math.max(r, g) > 20
+          const isCrimson = span.role === "a" || r - Math.max(g, b) > 35
+
+          for (const ch of span.text) {
+            if (ch !== " ") {
+              activeCells++
+              const code = ch.charCodeAt(0)
+              if (code < 0x2801 || code > 0x28ff) nonBrailleCells++
+              if (col < minX) minX = col
+              if (col > maxX) maxX = col
+              if (isBlue) blueCells++
+              if (isCrimson) crimsonCells++
+              if (col >= 56 && col <= 124 && row.y >= 27 && row.y <= 30) {
+                centerArtifacts++
+              }
+              const nx = col / 180
+              const ny = row.y / 50
+              if (nx >= 0.35 && nx <= 0.95 && ny >= 0.16 && ny <= 0.52) {
+                bladeActiveCells++
+                if (isCrimson) bladeRedCells++
+              }
             }
-            const nx = col / 180
-            const ny = row.y / 50
-            if (nx >= 0.35 && nx <= 0.95 && ny >= 0.16 && ny <= 0.52) {
-              bladeActiveCells++
-              if (isCrimson) bladeRedCells++
-            }
+            col++
           }
-          col++
         }
+      }
+
+      return {
+        widthCoverage: (maxX - minX + 1) / 180,
+        crimsonRatio: crimsonCells / activeCells,
+        bladeRedRatio: bladeRedCells / Math.max(1, bladeActiveCells),
+        blueCells,
+        nonBrailleCells,
+        centerArtifacts,
       }
     }
 
-    const widthCoverage = (maxX - minX + 1) / 180
-    const crimsonRatio = crimsonCells / activeCells
-    const bladeRedRatio = bladeRedCells / Math.max(1, bladeActiveCells)
-    expect(nonBrailleCells).toBe(0)
-    expect(widthCoverage).toBeGreaterThanOrEqual(0.85)
-    expect(blueCells).toBe(0)
-    expect(crimsonRatio).toBeGreaterThanOrEqual(0.12)
-    expect(crimsonRatio).toBeLessThanOrEqual(0.18)
-    expect(bladeRedRatio).toBeLessThan(0.03)
-    expect(centerArtifacts).toBe(0)
+    const homeStats = analyze(homeFrame)
+    const sessionStats = analyze(sessionFrame)
+    expect(sessionStats).toEqual(homeStats)
+
+    expect(homeStats.nonBrailleCells).toBe(0)
+    expect(homeStats.widthCoverage).toBeGreaterThanOrEqual(0.85)
+    expect(homeStats.blueCells).toBe(0)
+    expect(homeStats.crimsonRatio).toBeGreaterThanOrEqual(0.15)
+    expect(homeStats.crimsonRatio).toBeLessThanOrEqual(0.2)
+    expect(homeStats.bladeRedRatio).toBeLessThan(0.03)
+    expect(homeStats.centerArtifacts).toBe(0)
   })
 })
 
@@ -201,7 +228,7 @@ describe("mitsu/backdrop", () => {
     expect(alwaysSession.visible).toBe(true)
     expect(alwaysSession.layout).toBe("full")
     expect(alwaysSession.rows.length).toBeGreaterThan(10)
-    expect(alwaysSession.palette.shadow).toBe("#1a1a20")
+    expect(alwaysSession.palette.shadow).toBe("#24242b")
 
     const homeOnlySession = computeBackdropFrame({
       width: 120,

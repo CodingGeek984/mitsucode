@@ -51,39 +51,26 @@ const BRAILLE_BITS = [
   [0x40, 0x80],
 ] as const
 
-const SUBPIXEL_LUM_THRESHOLD = 34
-const SUBPIXEL_RED_THRESHOLD = 28
-const CELL_CRIMSON_THRESHOLD = 28
-const STEEL_GAMMA = 0.92
+const SUBPIXEL_LUM_THRESHOLD = 46
+const SUBPIXEL_RED_THRESHOLD = 22
+const CELL_CRIMSON_THRESHOLD = 20
+const STEEL_PEAK_LUM = 122
+const STEEL_GAMMA = 1.15
 
-const HOME_STEEL: readonly [string, string, string, string, string, string] = [
-  "#26262d",
-  "#3a3a44",
-  "#52525f",
-  "#6e6e7e",
-  "#8f8fa0",
-  "#b2b2c2",
+// Unified matte dark-steel + vivid samurai crimson palette — identical in Home and Session
+const KATANA_STEEL: readonly [string, string, string, string, string, string] = [
+  "#24242b",
+  "#353540",
+  "#494957",
+  "#606072",
+  "#7c7c90",
+  "#9c9cb0",
 ]
 
-const SESSION_STEEL: readonly [string, string, string, string, string, string] = [
-  "#1a1a20",
-  "#25252d",
-  "#32323d",
-  "#41414f",
-  "#525263",
-  "#656578",
-]
-
-const HOME_CRIMSON: readonly [string, string, string] = [
-  "#7f1d1d",
-  "#b91c1c",
+const KATANA_CRIMSON: readonly [string, string, string] = [
+  "#881318",
+  "#c81e24",
   "#ef4444",
-]
-
-const SESSION_CRIMSON: readonly [string, string, string] = [
-  "#4c1418",
-  "#751b21",
-  "#9e242a",
 ]
 
 const BASE_BG = { r: 0x0b, g: 0x0b, b: 0x0c }
@@ -132,13 +119,12 @@ export function selectBackdropLayout(cols: number, rows: number): BackdropLayout
 }
 
 export function resolveBackdropPalette(
-  view: BackdropView,
+  _view: BackdropView,
   _mode: BackdropMode,
   intensity: BackdropIntensity = "normal",
 ): BackdropPalette {
-  const isHome = view === "home"
-  const rawSteel = isHome ? HOME_STEEL : SESSION_STEEL
-  const rawCrimson = isHome ? HOME_CRIMSON : SESSION_CRIMSON
+  const rawSteel = KATANA_STEEL
+  const rawCrimson = KATANA_CRIMSON
   const factor = intensity === "subtle" ? 0.65 : intensity === "vivid" ? 1.45 : 1
 
   const steel: readonly [string, string, string, string, string, string] =
@@ -270,18 +256,24 @@ export function renderKatanaBackdrop(
 
           let subMaxLum = 0
           let subMaxRed = 0
+          let subSumLum = 0
+          let subCount = 0
           for (let ay = ay0; ay < ay1; ay++) {
             const rowBase = ay * aw * 2
             for (let ax = ax0; ax < ax1; ax++) {
               const idx = rowBase + ax * 2
               const lv = asset[idx]!
               if (lv > subMaxLum) subMaxLum = lv
+              subSumLum += lv
+              subCount++
               const rv = asset[idx + 1]!
               if (rv > subMaxRed) subMaxRed = rv
             }
           }
 
-          if (subMaxLum >= SUBPIXEL_LUM_THRESHOLD || subMaxRed >= SUBPIXEL_RED_THRESHOLD) {
+          // Contrast-preserving estimator trims soft gray halos while keeping fine engraving crisp
+          const effLum = subCount > 0 ? 0.65 * subMaxLum + 0.35 * (subSumLum / subCount) : 0
+          if (effLum >= SUBPIXEL_LUM_THRESHOLD || subMaxRed >= SUBPIXEL_RED_THRESHOLD) {
             mask |= bitRow[sx]!
             if (subMaxLum > peakLum) peakLum = subMaxLum
             if (subMaxRed > peakRed) peakRed = subMaxRed
@@ -304,15 +296,21 @@ export function renderKatanaBackdrop(
 
       // 1. Direct red channel from reference (sageo knot/ribbons, inner carved tsuba accents, petals)
       if (!inBladeZone && peakRed >= CELL_CRIMSON_THRESHOLD) {
-        if (peakRed >= 145) level = 2
-        else if (peakRed >= 78) level = 1
+        if (peakRed >= 120) level = 2
+        else if (peakRed >= 58) level = 1
         else level = 0
       }
 
-      // 2. Restrained ruby accents on brightest inner points of tsuka handle (x: 0.05..0.24, y: 0.42..0.68)
-      if (nx >= 0.05 && nx <= 0.24 && ny >= 0.42 && ny <= 0.68 && peakLum >= 104) {
-        const tsukaLevel = peakLum >= 132 ? 1 : 0
+      // 2. Fine ruby strokes inside tsuka handle wrap diamonds (x: 0.05..0.24, y: 0.42..0.68)
+      if (nx >= 0.05 && nx <= 0.24 && ny >= 0.42 && ny <= 0.68 && peakLum >= 82) {
+        const tsukaLevel = peakLum >= 108 ? 1 : 0
         if (tsukaLevel > level) level = tsukaLevel
+      }
+
+      // 3. Carved inner crimson accents inside tsuba guard (selective, never flooding the guard)
+      if (nx >= 0.24 && nx <= 0.30 && ny >= 0.38 && ny <= 0.62 && (peakRed >= 14 || peakLum >= 100)) {
+        const tsubaLevel = peakRed >= 60 || peakLum >= 114 ? 2 : 1
+        if (tsubaLevel > level) level = tsubaLevel
       }
 
       cellCrimson[cIdx] = level
@@ -371,10 +369,11 @@ export function renderKatanaBackdrop(
         }
         const meanX = sumX / component.length
         const meanY = sumY / component.length
-        const isBladeFragment = meanX >= 0.35 && meanX <= 0.95 && meanY >= 0.16 && meanY <= 0.52 && !hasRedHint
+        // Keep the blade band (ny: 0.24..0.56) 100% pure steel; floating petals above it stay crimson
+        const isBladeFragment = meanX >= 0.30 && meanX <= 0.96 && meanY >= 0.24 && meanY <= 0.56
         if (!isBladeFragment) {
           for (const idx of component) {
-            const petalLevel = cellPeakLum[idx]! >= 100 || cellPeakRed[idx]! >= 48 ? 2 : 1
+            const petalLevel = cellPeakLum[idx]! >= 88 || cellPeakRed[idx]! >= 40 ? 2 : 1
             if (petalLevel > cellCrimson[idx]!) {
               cellCrimson[idx] = petalLevel
             }
@@ -415,7 +414,7 @@ export function renderKatanaBackdrop(
         rowRoles[cx] = "a"
       } else {
         const lum = cellPeakLum[cIdx]!
-        const t = Math.max(0, Math.min(1, (lum - SUBPIXEL_LUM_THRESHOLD) / (155 - SUBPIXEL_LUM_THRESHOLD)))
+        const t = Math.max(0, Math.min(1, (lum - SUBPIXEL_LUM_THRESHOLD) / (STEEL_PEAK_LUM - SUBPIXEL_LUM_THRESHOLD)))
         const curved = Math.pow(t, STEEL_GAMMA)
         const level = Math.min(5, Math.floor(curved * 6))
         rowColors[cx] = palette.steel[level]!
