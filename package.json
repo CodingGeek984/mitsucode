@@ -12,6 +12,7 @@
   "scripts": {
     "dev": "bun run --cwd packages/cli src/index.ts",
     "install:local": "bash script/install-local.sh",
+    "build:release": "tsc -b packages/core/tsconfig.json && tsc -b packages/tui/tsconfig.json && bash scripts/install.sh --link-only",
     "build:bin": "bun build packages/cli/src/index.ts --compile --outfile dist/mitsucode",
     "dev:live": "sh -c 'OPENCODE_TUI_CHANNEL=dev OPENCODE_PASSWORD=\"$(opencode service get password)\" exec bun run dev \"$@\" --server \"$(opencode service status)\"' --",
     "dev:vite": "bun run --cwd packages/cli --conditions=browser dev/vite.ts",
