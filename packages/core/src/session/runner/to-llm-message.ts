@@ -376,6 +376,7 @@ function toLLMMessage(
         }),
       ]
     case "synthetic":
+      if (message.metadata?.mitsuNotice === true) return []
       return [Message.make({ id: message.id, role: "user", content: message.text })]
     case "skill":
       return [Message.make({ id: message.id, role: "user", content: message.text })]

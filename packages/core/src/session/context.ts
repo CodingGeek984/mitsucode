@@ -88,6 +88,8 @@ export interface Interface {
     session: SessionSchema.Info,
     request: { readonly kind: SessionRequestKind; readonly agent: Agent.ID },
   ) => Effect.Effect<SessionRunnerModel.Resolved, SessionRunnerModel.Error>
+  /** Currently available chat models across authenticated providers. */
+  readonly availableModels: () => Effect.Effect<ReadonlyArray<Model.Info>>
   /** Selects auxiliary title capabilities without instruction or tool preflight. */
   readonly selectTitle: (session: SessionSchema.Info) => Effect.Effect<
     | {
@@ -296,7 +298,9 @@ const layer = Layer.effect(
       }
     })
 
-    return Service.of({ select, load, attachmentPaths, resolveModel, selectTitle, request })
+    const availableModels = () => model.available()
+
+    return Service.of({ select, load, attachmentPaths, resolveModel, availableModels, selectTitle, request })
   }),
 )
 

@@ -17,6 +17,7 @@ import { SessionModelRequest } from "../model-request.js"
 import { SessionSchema } from "../schema.js"
 import { legacyNames, toSessionError } from "../to-session-error.js"
 import { SessionUsage } from "../usage.js"
+import { classifyFallbackReason, type FallbackReason } from "../../mitsu/fallback.js"
 import { SessionRunnerModel } from "./model.js"
 import { createStreamEventPublisher } from "./publish-stream-event.js"
 import { SessionRunnerRetry } from "./retry.js"
@@ -27,6 +28,11 @@ export type Outcome = Data.TaggedEnum<{
     readonly error: SessionError.Error
     readonly decision: SessionRunnerRetry.Decision
     readonly freshAssistant?: boolean
+  }
+  Fallback: {
+    readonly cause: AIError
+    readonly error: SessionError.Error
+    readonly reason: FallbackReason
   }
   RecoverFull: {}
   Compacted: {}
@@ -67,6 +73,10 @@ interface Input {
   readonly recoverMedia?: (failure: AIError, request: LLMRequest) => Effect.Effect<boolean>
   /** Records that the route rejects empty thinking signatures, so the retry drops unsigned thinking. */
   readonly recoverSignature: Effect.Effect<boolean>
+  /** Whether a fallback model is available to retry this step before any output has been emitted. */
+  readonly canFallback?: (cause: AIError, reason: FallbackReason) => Effect.Effect<boolean>
+  /** Formats a terminal failure error when previous fallback models were already attempted in this step. */
+  readonly formatFinalError?: (error: SessionError.Error, cause: AIError) => SessionError.Error
 }
 
 const TOOLS_INTERRUPTED = { type: "aborted", message: "Tool execution interrupted" } as const
@@ -359,7 +369,21 @@ export const make = Effect.gen(function* () {
           yield* publisher.startAssistant()
           return Outcome.Retry({ error: llmError, decision: retry })
         }
-        if (llmError) yield* publisher.failAssistant(llmError)
+        const fallbackReason =
+          !recorded.outputStarted && llmFailure && !retry?.retry ? classifyFallbackReason(llmFailure) : undefined
+        if (
+          llmFailure &&
+          llmError &&
+          fallbackReason !== undefined &&
+          !recorded.outputStarted &&
+          input.canFallback !== undefined &&
+          (yield* restore(input.canFallback(llmFailure, fallbackReason)))
+        ) {
+          return Outcome.Fallback({ cause: llmFailure, error: llmError, reason: fallbackReason })
+        }
+        const finalError =
+          llmError && llmFailure && input.formatFinalError ? input.formatFinalError(llmError, llmFailure) : llmError
+        if (finalError) yield* publisher.failAssistant(finalError)
 
         for (const decline of tools.declines)
           yield* publisher.failTool(decline.call.id, {
@@ -420,7 +444,10 @@ export const make = Effect.gen(function* () {
         if (llmError && retry?.retry && tools.declines.length === 0 && !tools.interrupted)
           return Outcome.Retry({ error: llmError, decision: retry, freshAssistant: true })
 
-        if (Exit.isFailure(stream)) return yield* Effect.failCause(stream.cause)
+        if (Exit.isFailure(stream)) {
+          if (finalError && finalError !== llmError) return yield* new StepFailedError({ error: finalError })
+          return yield* Effect.failCause(stream.cause)
+        }
         if (tools.declines.length > 0) {
           if (input.isLocationClosed()) return Outcome.Completed({ needsContinuation: true })
           // A decline is the user stopping the turn, not a shutdown: it must release the claim, not resume on restart.
