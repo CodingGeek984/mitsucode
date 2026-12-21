@@ -33,7 +33,7 @@ ${MITSU_HOOK_MARKER}
 if command -v mitsucode >/dev/null 2>&1; then
   mitsucode scan --staged || exit 1
 elif command -v bun >/dev/null 2>&1 && [ -f "packages/cli/src/index.ts" ]; then
-  bun run packages/cli/src/index.ts scan --staged || exit 1
+  bun run --cwd packages/cli src/index.ts scan --staged "$PWD" || exit 1
 fi
 `
 
