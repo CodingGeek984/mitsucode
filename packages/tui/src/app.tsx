@@ -106,8 +106,10 @@ import {
   collectChangedFiles,
   collectWorkspaceFiles,
   runAutoAudit,
+  runLocalProjectScan,
   setAutoAuditConfig,
 } from "@mitsucode/core/mitsu/auto-audit"
+import { executeInitCommand } from "@mitsucode/core/mitsu/project-init"
 import { clearFixedFindings } from "@mitsucode/core/mitsu/findings-store"
 import { formatContextReport } from "@mitsucode/core/mitsu/context-radar"
 import { createManualCheckpoint } from "@mitsucode/core/mitsu/checkpoints"
@@ -1360,6 +1362,57 @@ function App() {
           }
           dialog.setSize("xlarge")
           dialog.replace(() => <FindingsOverlay />)
+        },
+      },
+      {
+        name: "mitsu.scan",
+        title: "Instant local security scan — 0 tokens (/scan)",
+        slash: { name: "scan" },
+        category: "Security",
+        run: () => {
+          const dir = location.ref?.directory ?? data.location.default()?.directory ?? process.cwd()
+          void runLocalProjectScan(dir)
+            .then((report) => {
+              toast.show({
+                variant: report.summary.total === 0 ? "success" : "warning",
+                title: "Local Sec-Audit [0 tokens]",
+                message: report.message,
+                duration: 8000,
+              })
+              dialog.setSize("xlarge")
+              dialog.replace(() => <FindingsOverlay />)
+            })
+            .catch((error) => {
+              toast.show({
+                variant: "error",
+                title: "Local scan failed",
+                message: error instanceof Error ? error.message : String(error),
+              })
+            })
+        },
+      },
+      {
+        name: "mitsu.init",
+        title: "Generate project passport MITSU.md (/init [--force])",
+        slash: { name: "init", arguments: true as const },
+        category: "System",
+        run: (input?: string) => {
+          const dir = location.ref?.directory ?? data.location.default()?.directory ?? process.cwd()
+          try {
+            const res = executeInitCommand(dir, input)
+            toast.show({
+              variant: res.variant,
+              title: res.title,
+              message: res.message,
+              duration: 8000,
+            })
+          } catch (error) {
+            toast.show({
+              variant: "error",
+              title: "Init MITSU.md failed",
+              message: error instanceof Error ? error.message : String(error),
+            })
+          }
         },
       },
       {

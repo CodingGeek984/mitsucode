@@ -36,6 +36,10 @@ function severityShort(severity: FindingSeverity): string {
   return "LOW "
 }
 
+function sourceBadge(source: Finding["source"]): string {
+  return source === "static" ? "[LOCAL]" : "[AI]"
+}
+
 export function FindingsOverlay() {
   const theme = useTheme().surface("dialog")
   const dialog = useDialog()
@@ -232,7 +236,7 @@ export function FindingsOverlay() {
         fallback={
           <box paddingTop={2} paddingBottom={2}>
             <text fg={RGBA.fromHex("#71717a")}>
-              No open security findings. Run /audit to scan workspace.
+              No open security findings. Run /scan (0 tokens) or /audit to scan workspace.
             </text>
           </box>
         }
@@ -265,6 +269,13 @@ export function FindingsOverlay() {
                       {severityShort(item.severity)}
                     </text>
                     <text
+                      fg={item.source === "static" ? RGBA.fromHex("#38bdf8") : RGBA.fromHex("#a78bfa")}
+                      flexShrink={0}
+                      wrapMode="none"
+                    >
+                      {sourceBadge(item.source)}
+                    </text>
+                    <text
                       fg={isSelected() ? RGBA.fromHex("#ffffff") : theme.text.base}
                       flexGrow={1}
                       flexShrink={1}
@@ -295,6 +306,13 @@ export function FindingsOverlay() {
                 <box flexDirection="row" gap={1}>
                   <text fg={severityColor(item().severity)} attributes={TextAttributes.BOLD} wrapMode="none">
                     [{item().severity}]
+                  </text>
+                  <text
+                    fg={item().source === "static" ? RGBA.fromHex("#38bdf8") : RGBA.fromHex("#a78bfa")}
+                    attributes={TextAttributes.BOLD}
+                    wrapMode="none"
+                  >
+                    {sourceBadge(item().source)}
                   </text>
                   <text fg={RGBA.fromHex("#ffffff")} attributes={TextAttributes.BOLD} wrapMode="word">
                     {item().title}

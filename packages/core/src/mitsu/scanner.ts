@@ -36,8 +36,26 @@ interface StaticRule {
   readonly exclude?: RegExp
 }
 
-const IGNORED_DIRS = new Set(["node_modules", ".mitsucode", ".git", "dist", "build", ".next", "coverage"])
+export const MAX_SCAN_FILE_BYTES = 512 * 1024
+
+const IGNORED_DIRS = new Set([
+  "node_modules",
+  ".mitsucode",
+  ".git",
+  "dist",
+  "build",
+  ".next",
+  ".nuxt",
+  ".turbo",
+  "coverage",
+  "target",
+  "__pycache__",
+  ".venv",
+  "venv",
+])
 const IGNORED_FILES = new Set(["package-lock.json", "bun.lock", "bun.lockb", "yarn.lock", "pnpm-lock.yaml"])
+const SAFE_ENV_TEMPLATE_RE = /(?:^|\/)\.env\.(?:example|sample|template|dist)$/i
+const ENV_FILE_RE = /(?:^|\/)\.env(?:\.[^/]+)?$/i
 const BINARY_EXTENSIONS = new Set([
   ".png",
   ".jpg",
@@ -70,6 +88,16 @@ const BINARY_EXTENSIONS = new Set([
 
 const SECRET_RULES: readonly StaticRule[] = [
   {
+    ruleId: "SECRET_OPENROUTER_KEY",
+    severity: "CRITICAL",
+    category: "A02:2021 Cryptographic Failures / Secret Leak",
+    title: "Hardcoded OpenRouter API key",
+    description: "An OpenRouter API key (sk-or-v1-...) is hardcoded in source code.",
+    recommendation: "Revoke the key in OpenRouter settings and load OPENROUTER_API_KEY from environment variables.",
+    pattern: /\bsk-or-v1-[A-Za-z0-9]{20,}\b/,
+    secret: true,
+  },
+  {
     ruleId: "SECRET_OPENAI_KEY",
     severity: "CRITICAL",
     category: "A02:2021 Cryptographic Failures / Secret Leak",
@@ -77,6 +105,7 @@ const SECRET_RULES: readonly StaticRule[] = [
     description: "An API key matching the sk-... format is hardcoded in source code.",
     recommendation: "Revoke the exposed key immediately and load it from environment variables or a secret manager.",
     pattern: /\bsk-(?:proj-)?[A-Za-z0-9_-]{20,}\b/,
+    exclude: /\bsk-or-v1-[A-Za-z0-9]{20,}\b/,
     secret: true,
   },
   {
@@ -84,9 +113,9 @@ const SECRET_RULES: readonly StaticRule[] = [
     severity: "CRITICAL",
     category: "A02:2021 Cryptographic Failures / Secret Leak",
     title: "Hardcoded GitHub token",
-    description: "A GitHub personal access or OAuth token (ghp_/gho_/ghs_/ghu_) is committed in source code.",
+    description: "A GitHub personal access or OAuth token (ghp_/gho_/ghs_/ghu_/github_pat_) is committed in source code.",
     recommendation: "Revoke the token in GitHub settings and inject it via runtime environment secrets.",
-    pattern: /\bgh[pousr]_[A-Za-z0-9]{20,}\b/,
+    pattern: /\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})\b/,
     secret: true,
   },
   {
@@ -104,9 +133,29 @@ const SECRET_RULES: readonly StaticRule[] = [
     severity: "CRITICAL",
     category: "A02:2021 Cryptographic Failures / Secret Leak",
     title: "Hardcoded AWS Access Key ID",
-    description: "An AWS Access Key ID (AKIA...) is hardcoded in source code.",
+    description: "An AWS Access Key ID (AKIA.../ASIA...) is hardcoded in source code.",
     recommendation: "Rotate the IAM credentials and use IAM roles or environment-injected credentials.",
-    pattern: /\bAKIA[0-9A-Z]{16}\b/,
+    pattern: /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/,
+    secret: true,
+  },
+  {
+    ruleId: "SECRET_AWS_SECRET_KEY",
+    severity: "CRITICAL",
+    category: "A02:2021 Cryptographic Failures / Secret Leak",
+    title: "Hardcoded AWS Secret Access Key",
+    description: "An AWS_SECRET_ACCESS_KEY literal value is hardcoded in source code.",
+    recommendation: "Rotate the IAM secret key and load it from IAM roles or runtime environment variables.",
+    pattern: /\bAWS_SECRET_ACCESS_KEY\s*[:=]\s*["'`]?(?!process\.env)(?!(?:your[_-]|changeme|example|placeholder|dummy|test|xxx|\*{3,}))[A-Za-z0-9/+=]{30,}["'`]?/,
+    secret: true,
+  },
+  {
+    ruleId: "SECRET_TELEGRAM_BOT_TOKEN",
+    severity: "CRITICAL",
+    category: "A02:2021 Cryptographic Failures / Secret Leak",
+    title: "Hardcoded Telegram Bot token",
+    description: "A Telegram Bot API token (<id>:AA...) is hardcoded in source code.",
+    recommendation: "Revoke the token via @BotFather and inject TELEGRAM_BOT_TOKEN via environment variables.",
+    pattern: /\b\d{8,10}:AA[A-Za-z0-9_-]{30,}\b/,
     secret: true,
   },
   {
@@ -148,11 +197,11 @@ const CODE_RULES: readonly StaticRule[] = [
     severity: "CRITICAL",
     category: "A03:2021 Injection",
     title: "Potential Command Injection in shell execution",
-    description: "Shell execution API (exec/execSync/os.system/subprocess shell=True) receives a dynamic string.",
+    description: "Shell execution API (exec/execSync/spawn shell:true/os.system/subprocess shell=True) receives dynamic or shell-evaluated input.",
     recommendation:
       "Use execFile/spawn with an explicit argument array (shell: false) and validate/allowlist user inputs.",
     pattern:
-      /(?:\b(?:exec|execSync)\s*\(\s*(?:`[^`]*\$\{[^}]+\}|[^"'`\s)][^)]*\+|[^"'`\s)][^,)]*)|\bos\.system\s*\(\s*(?:f["']|[^"'`\s)][^)]*)|\bsubprocess\.(?:run|Popen|call|check_output)\s*\([^)]*shell\s*=\s*True)/,
+      /(?:\b(?:exec|execSync)\s*\(\s*(?:`[^`]*\$\{[^}]+\}|[^"'`\s)][^)]*\+|[^"'`\s)][^,)]*)|\b(?:spawn|spawnSync|execFile|execFileSync)\s*\([^)]*shell\s*:\s*true|\bos\.system\s*\(\s*(?:f["']|[^"'`\s)][^)]*)|\bsubprocess\.(?:run|Popen|call|check_output)\s*\([^)]*shell\s*=\s*True)/,
   },
   {
     ruleId: "CODE_INJECTION_EVAL",
@@ -161,7 +210,7 @@ const CODE_RULES: readonly StaticRule[] = [
     title: "Dynamic code execution via eval() or new Function()",
     description: "eval() and new Function() execute arbitrary strings as code and create severe RCE/XSS risks.",
     recommendation: "Replace dynamic code evaluation with structured parsers (e.g. JSON.parse) or explicit dispatch maps.",
-    pattern: /\b(?:eval\s*\(|new\s+Function\s*\()/,
+    pattern: /(?<![.\w])(?:eval\s*\(|new\s+Function\s*\()/,
   },
   {
     ruleId: "XSS_UNSAFE_HTML",
@@ -201,6 +250,15 @@ const CODE_RULES: readonly StaticRule[] = [
     pattern: /(?:rejectUnauthorized\s*:\s*false|\bverify\s*=\s*False\b|NODE_TLS_REJECT_UNAUTHORIZED\s*=\s*["']?0)/,
   },
   {
+    ruleId: "DANGEROUS_PERMISSIONS",
+    severity: "MEDIUM",
+    category: "A05:2021 Security Misconfiguration",
+    title: "Overly permissive world-writable file permissions (0777 / chmod 777)",
+    description: "Granting world-writable permissions (0o777 / chmod 777) allows any local user to tamper with files or scripts.",
+    recommendation: "Use least-privilege permissions such as 0o600 for secrets/configs, 0o644 for files, or 0o755 for executables.",
+    pattern: /(?:\bchmod(?:Sync)?\s*\([^)]*(?:0o?777|["'`]0?777["'`])|\bchmod\s+(?:-R\s+)?0?777\b)/,
+  },
+  {
     ruleId: "PATH_TRAVERSAL_USER_INPUT",
     severity: "HIGH",
     category: "A01:2021 Broken Access Control",
@@ -233,12 +291,133 @@ export function isMarkdownFile(filePath: string): boolean {
   return ext === ".md" || ext === ".mdx"
 }
 
+export interface GitignoreRule {
+  readonly negated: boolean
+  readonly dirOnly: boolean
+  readonly anchored: boolean
+  readonly hasSlash: boolean
+  readonly regex: RegExp
+  readonly dirChildRegex: RegExp
+}
+
+export interface GitignoreMatcher {
+  readonly rules: readonly GitignoreRule[]
+  readonly isIgnored: (relativePosixPath: string, isDirectory?: boolean) => boolean
+}
+
+function globSegmentToRegex(pattern: string): string {
+  let out = ""
+  for (let i = 0; i < pattern.length; i++) {
+    const ch = pattern[i]!
+    if (ch === "*") {
+      if (pattern[i + 1] === "*") {
+        if (pattern[i + 2] === "/") {
+          out += "(?:.*/)?"
+          i += 2
+        } else {
+          out += ".*"
+          i += 1
+        }
+      } else {
+        out += "[^/]*"
+      }
+    } else if (ch === "?") {
+      out += "[^/]"
+    } else if ("\\^$.|+()[]{}".includes(ch)) {
+      out += `\\${ch}`
+    } else {
+      out += ch
+    }
+  }
+  return out
+}
+
+export function compileGitignore(content: string): GitignoreMatcher {
+  const rules: GitignoreRule[] = []
+  for (const rawLine of content.split(/\r?\n/)) {
+    const trimmed = rawLine.trim()
+    if (!trimmed || trimmed.startsWith("#")) continue
+    let pattern = trimmed
+    let negated = false
+    if (pattern.startsWith("!")) {
+      negated = true
+      pattern = pattern.slice(1)
+    }
+    if (!pattern) continue
+    let dirOnly = false
+    if (pattern.endsWith("/")) {
+      dirOnly = true
+      pattern = pattern.slice(0, -1)
+    }
+    let anchored = false
+    if (pattern.startsWith("/")) {
+      anchored = true
+      pattern = pattern.slice(1)
+    }
+    if (!pattern) continue
+    const hasSlash = pattern.includes("/")
+    const body = globSegmentToRegex(pattern)
+    const regex =
+      anchored || hasSlash
+        ? new RegExp(`^${body}(?:/.*)?$`)
+        : new RegExp(`(?:^|/)${body}(?:/.*)?$`)
+    const dirChildRegex =
+      anchored || hasSlash ? new RegExp(`^${body}/`) : new RegExp(`(?:^|/)${body}/`)
+    rules.push({ negated, dirOnly, anchored, hasSlash, regex, dirChildRegex })
+  }
+
+  return {
+    rules,
+    isIgnored(relativePosixPath: string, isDirectory = false): boolean {
+      const normalized = toPosixPath(relativePosixPath).replace(/^\.\//, "").replace(/\/$/, "")
+      if (!normalized) return false
+      let ignored = false
+      for (const rule of rules) {
+        const matched = rule.dirOnly && !isDirectory ? rule.dirChildRegex.test(normalized) : rule.regex.test(normalized)
+        if (!matched) continue
+        ignored = !rule.negated
+      }
+      return ignored
+    },
+  }
+}
+
+export function loadGitignoreMatcher(workspaceRoot: string): GitignoreMatcher {
+  const root = path.resolve(workspaceRoot)
+  const gitignorePath = path.join(root, ".gitignore")
+  try {
+    if (fs.existsSync(gitignorePath)) {
+      return compileGitignore(fs.readFileSync(gitignorePath, "utf8"))
+    }
+  } catch {
+    // Ignore unreadable .gitignore
+  }
+  return compileGitignore("")
+}
+
+export function isEnvSecretFile(filePath: string): boolean {
+  const posix = toPosixPath(filePath).replace(/^\.\//, "")
+  if (SAFE_ENV_TEMPLATE_RE.test(posix)) return false
+  return ENV_FILE_RE.test(posix)
+}
+
+export function isSafeEnvTemplate(filePath: string): boolean {
+  const posix = toPosixPath(filePath).replace(/^\.\//, "")
+  return SAFE_ENV_TEMPLATE_RE.test(posix)
+}
+
 export function maskSecret(line: string): string {
   let masked = line
+  masked = masked.replace(/\b(sk-or-v1-)[A-Za-z0-9]{20,}\b/g, "$1***REDACTED***")
   masked = masked.replace(/\b(sk-(?:proj-)?)[A-Za-z0-9_-]{20,}\b/g, "$1***REDACTED***")
-  masked = masked.replace(/\b(gh[pousr]_)[A-Za-z0-9]{20,}\b/g, "$1***REDACTED***")
+  masked = masked.replace(/\b(gh[pousr]_|github_pat_)[A-Za-z0-9_]{20,}\b/g, "$1***REDACTED***")
   masked = masked.replace(/\b(AIza)[0-9A-Za-z_-]{35}\b/g, "$1***REDACTED***")
-  masked = masked.replace(/\b(AKIA)[0-9A-Z]{16}\b/g, "$1***REDACTED***")
+  masked = masked.replace(/\b(AKIA|ASIA)[0-9A-Z]{16}\b/g, "$1***REDACTED***")
+  masked = masked.replace(
+    /(\bAWS_SECRET_ACCESS_KEY\s*[:=]\s*["'`]?)([A-Za-z0-9/+=]{30,})(["'`]?)/g,
+    "$1***REDACTED***$3",
+  )
+  masked = masked.replace(/\b(\d{8,10}:AA)[A-Za-z0-9_-]{30,}\b/g, "$1***REDACTED***")
   masked = masked.replace(
     /-----BEGIN ((?:RSA |EC |OPENSSH |DSA |PGP )?PRIVATE KEY)-----/g,
     "-----BEGIN $1 [REDACTED]-----",
@@ -255,9 +434,20 @@ export function createFindingId(file: string, ruleId: string, normalizedLine: st
   return crypto.createHash("sha256").update(canonical).digest("hex").slice(0, 12)
 }
 
-export function scanContent(filePath: string, content: string, now = new Date().toISOString()): Finding[] {
+export interface ScanOptions {
+  readonly now?: string
+  readonly committedEnv?: boolean
+}
+
+export function scanContent(filePath: string, content: string, nowOrOptions?: string | ScanOptions): Finding[] {
+  const options: ScanOptions =
+    typeof nowOrOptions === "string" ? { now: nowOrOptions } : (nowOrOptions ?? {})
+  const now = options.now ?? new Date().toISOString()
   const normalizedFile = toPosixPath(filePath).replace(/^\.\//, "")
   if (shouldIgnoreFile(normalizedFile, content)) return []
+
+  // Never generate false-positive noise on .env.example / .env.sample / .env.template
+  if (isSafeEnvTemplate(normalizedFile)) return []
 
   const markdown = isMarkdownFile(normalizedFile)
   const rules = markdown ? SECRET_RULES : [...SECRET_RULES, ...CODE_RULES]
@@ -265,10 +455,51 @@ export function scanContent(filePath: string, content: string, now = new Date().
   const findings: Finding[] = []
   const seen = new Set<string>()
 
+  // Detect committed / exposed .env files containing real values
+  if (isEnvSecretFile(normalizedFile)) {
+    const secretEnvLineIdx = lines.findIndex((line) => {
+      const t = line.trim()
+      if (!t || t.startsWith("#")) return false
+      const m = /^([A-Z0-9_]{3,})\s*=\s*(.+)$/.exec(t)
+      if (!m) return false
+      const val = m[2]!.trim().replace(/^["']|["']$/g, "")
+      if (!val || /^(?:your[_-]|changeme|example|placeholder|dummy|xxx|\*{3,}|<.*>)$/i.test(val)) return false
+      return true
+    })
+    if (options.committedEnv || secretEnvLineIdx !== -1) {
+      const lineIdx = secretEnvLineIdx === -1 ? 0 : secretEnvLineIdx
+      const raw = (lines[lineIdx] ?? "").trim()
+      const maskedEnvLine = raw.replace(/^([^=]+=).+$/, "$1***REDACTED***") || normalizedFile
+      const ruleId = "COMMITTED_ENV_FILE"
+      const id = createFindingId(normalizedFile, ruleId, maskedEnvLine)
+      seen.add(id)
+      findings.push({
+        id,
+        severity: "CRITICAL",
+        category: "A02:2021 Cryptographic Failures / Secret Leak",
+        ruleId,
+        title: options.committedEnv ? "Committed .env file tracked in git" : "Exposed .env file with secret values",
+        file: normalizedFile,
+        lineStart: lineIdx + 1,
+        lineEnd: lineIdx + 1,
+        snippet: maskedEnvLine.slice(0, 200),
+        description:
+          "An environment file (.env) with credentials should never be committed or exposed inside the repository.",
+        recommendation:
+          "Add .env to .gitignore, remove it from git history/index (`git rm --cached .env`), rotate exposed secrets, and keep only .env.example.",
+        status: "OPEN",
+        source: "static",
+        createdAt: now,
+        updatedAt: now,
+      })
+    }
+  }
+
   for (let idx = 0; idx < lines.length; idx++) {
     const rawLine = lines[idx]!
     const trimmed = rawLine.trim()
     if (!trimmed) continue
+    if (/\bmitsu-ignore\b/i.test(rawLine)) continue
     if (!markdown && (trimmed.startsWith("//") || trimmed.startsWith("#") || trimmed.startsWith("*"))) {
       // Still scan comments for hardcoded secrets, skip code-pattern noise in comments.
       for (const rule of SECRET_RULES) {
@@ -327,8 +558,18 @@ export function scanContent(filePath: string, content: string, now = new Date().
 
   // Multi-line check: CORS wildcard origin "*" together with credentials: true.
   if (!markdown) {
-    const originIdx = lines.findIndex((line) => /\borigin\s*:\s*["'`]\*["'`]/.test(line))
-    const credIdx = lines.findIndex((line) => /\bcredentials\s*:\s*true\b/.test(line))
+    const originIdx = lines.findIndex(
+      (line) =>
+        !/\bmitsu-ignore\b/i.test(line) &&
+        (/\borigin\s*:\s*["'`]\*["'`]/.test(line) ||
+          /Access-Control-Allow-Origin["'`]?\s*[:,]\s*["'`]\*["'`]/i.test(line)),
+    )
+    const credIdx = lines.findIndex(
+      (line) =>
+        !/\bmitsu-ignore\b/i.test(line) &&
+        (/\bcredentials\s*:\s*true\b/.test(line) ||
+          /Access-Control-Allow-Credentials["'`]?\s*[:,]\s*["'`]?true["'`]?/i.test(line)),
+    )
     if (originIdx !== -1 && credIdx !== -1 && Math.abs(originIdx - credIdx) <= 10) {
       const start = Math.min(originIdx, credIdx)
       const end = Math.max(originIdx, credIdx)
@@ -365,26 +606,44 @@ export function scanContent(filePath: string, content: string, now = new Date().
   return findings
 }
 
-export function scanFile(workspaceRoot: string, filePath: string): Finding[] {
+export interface FileScanOptions {
+  readonly gitignore?: GitignoreMatcher
+  readonly maxFileSizeBytes?: number
+  readonly committedEnvFiles?: ReadonlySet<string>
+}
+
+export function scanFile(workspaceRoot: string, filePath: string, options?: FileScanOptions): Finding[] {
   const root = path.resolve(workspaceRoot)
   const abs = path.isAbsolute(filePath) ? filePath : path.resolve(root, filePath)
-  const rel = toPosixPath(path.relative(root, abs))
+  const rel = toPosixPath(path.relative(root, abs)).replace(/^\.\//, "")
   if (shouldIgnoreFile(rel)) return []
+  const isCommittedEnv = options?.committedEnvFiles?.has(rel) === true
+  if (!isCommittedEnv && options?.gitignore?.isIgnored(rel, false)) return []
+  const maxBytes = options?.maxFileSizeBytes ?? MAX_SCAN_FILE_BYTES
   try {
     const stat = fs.statSync(abs)
-    if (!stat.isFile() || stat.size > 1_000_000) return []
+    if (!stat.isFile() || stat.size > maxBytes) return []
     const content = fs.readFileSync(abs, "utf8")
-    return scanContent(rel, content)
+    return scanContent(rel, content, { committedEnv: isCommittedEnv })
   } catch {
     return []
   }
 }
 
-export function scanFiles(workspaceRoot: string, filePaths: readonly string[]): Finding[] {
+export function scanFiles(
+  workspaceRoot: string,
+  filePaths: readonly string[],
+  options?: FileScanOptions,
+): Finding[] {
   const results: Finding[] = []
+  const resolvedOptions: FileScanOptions = {
+    gitignore: options?.gitignore ?? loadGitignoreMatcher(workspaceRoot),
+    maxFileSizeBytes: options?.maxFileSizeBytes ?? MAX_SCAN_FILE_BYTES,
+    committedEnvFiles: options?.committedEnvFiles,
+  }
   const unique = new Set(filePaths.map((p) => (path.isAbsolute(p) ? p : path.resolve(workspaceRoot, p))))
   for (const file of unique) {
-    results.push(...scanFile(workspaceRoot, file))
+    results.push(...scanFile(workspaceRoot, file, resolvedOptions))
   }
   return results
 }

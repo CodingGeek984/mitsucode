@@ -31,6 +31,7 @@ import { McpTool } from "../tool/mcp.js"
 import { EnvSecretInstructions } from "../env-secret/instructions.js"
 import { ReferenceInstructions } from "../reference/instructions.js"
 import { SkillInstructions } from "../skill/instructions.js"
+import { buildMitsuProjectInstructions } from "../mitsu/project-init.js"
 import { Tool } from "../tool.js"
 import { modelTools } from "../tool/model-policy.js"
 import { WebSearch } from "../websearch.js"
@@ -250,6 +251,9 @@ const layer = Layer.effect(
         },
         { concurrency: "unbounded" },
       )
+      const mitsuPassport = environment.local
+        ? buildMitsuProjectInstructions([location.directory, location.project.directory])
+        : Instructions.empty
       return {
         session,
         agent: { ...agent, info: agent.info },
@@ -264,6 +268,7 @@ const layer = Layer.effect(
           loaded.skills,
           loaded.machines,
           loaded.discovery,
+          mitsuPassport,
           loaded.builtins,
           loaded.cwd,
           loaded.secrets,

@@ -3,6 +3,9 @@ import fs from "fs"
 import path from "path"
 import {
   createFindingId,
+  isEnvSecretFile,
+  loadGitignoreMatcher,
+  MAX_SCAN_FILE_BYTES,
   scanFiles,
   shouldIgnoreFile,
   toPosixPath,
@@ -132,9 +135,50 @@ export function collectGitChangedFiles(workspaceRoot: string): string[] {
   }
 }
 
-export function collectWorkspaceFiles(workspaceRoot: string, maxFiles = 200): string[] {
+export function collectCommittedEnvFiles(workspaceRoot: string): Set<string> {
   const root = path.resolve(workspaceRoot)
+  const tracked = new Set<string>()
+  if (!fs.existsSync(path.join(root, ".git"))) return tracked
+  try {
+    const out = execFileSync("git", ["ls-files"], {
+      cwd: root,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+      timeout: 3000,
+    })
+    for (const line of out.split(/\r?\n/)) {
+      const rel = toPosixPath(line.trim()).replace(/^\.\//, "")
+      if (rel && isEnvSecretFile(rel) && fs.existsSync(path.join(root, rel))) {
+        tracked.add(rel)
+      }
+    }
+  } catch {
+    // Ignore git errors
+  }
+  return tracked
+}
+
+export function collectWorkspaceFiles(
+  workspaceRoot: string,
+  maxFiles = 500,
+  maxFileSizeBytes = MAX_SCAN_FILE_BYTES,
+): string[] {
+  const root = path.resolve(workspaceRoot)
+  const gitignore = loadGitignoreMatcher(root)
+  const committedEnv = collectCommittedEnvFiles(root)
   const results: string[] = []
+  const seen = new Set<string>()
+
+  const addFile = (rel: string) => {
+    if (seen.has(rel) || results.length >= maxFiles) return
+    seen.add(rel)
+    results.push(rel)
+  }
+
+  for (const envRel of committedEnv) {
+    addFile(envRel)
+  }
+
   const walk = (dir: string) => {
     if (results.length >= maxFiles) return
     let entries: fs.Dirent[]
@@ -146,12 +190,19 @@ export function collectWorkspaceFiles(workspaceRoot: string, maxFiles = 200): st
     for (const entry of entries) {
       if (results.length >= maxFiles) return
       const full = path.join(dir, entry.name)
-      const rel = toPosixPath(path.relative(root, full))
+      const rel = toPosixPath(path.relative(root, full)).replace(/^\.\//, "")
       if (shouldIgnoreFile(rel)) continue
-      if (entry.isDirectory()) {
+      const isDir = entry.isDirectory()
+      if (!committedEnv.has(rel) && gitignore.isIgnored(rel, isDir)) continue
+      if (isDir) {
         walk(full)
       } else if (entry.isFile()) {
-        results.push(rel)
+        try {
+          const stat = fs.statSync(full)
+          if (stat.size <= maxFileSizeBytes) addFile(rel)
+        } catch {
+          // Skip unreadable files
+        }
       }
     }
   }
@@ -265,16 +316,49 @@ export function parseDeepAuditFindings(raw: string): Finding[] {
   }
 }
 
-export function formatAutoAuditMessage(scannedCount: number, summary: OpenFindingsSummary): string {
+export function formatAutoAuditMessage(scannedCount: number, summary: OpenFindingsSummary, label = "Auto-Audit"): string {
   if (summary.total === 0) {
-    return `[Auto-Audit] Clean — 0 issues across ${scannedCount} changed file(s).`
+    return `[${label}] Clean — 0 issues across ${scannedCount} file(s) [LOCAL · 0 tokens].`
   }
   const parts: string[] = []
   if (summary.critical > 0) parts.push(`${summary.critical} CRITICAL`)
   if (summary.high > 0) parts.push(`${summary.high} HIGH`)
   if (summary.medium > 0) parts.push(`${summary.medium} MED`)
   if (summary.low > 0) parts.push(`${summary.low} LOW`)
-  return `[Auto-Audit] Found: ${parts.join(", ")} — press ctrl+f or run /findings.`
+  return `[${label}] Found: ${parts.join(", ")} across ${scannedCount} file(s) [LOCAL · 0 tokens] — press ctrl+f or run /findings.`
+}
+
+export async function runLocalProjectScan(
+  workspaceRoot: string,
+  options?: { readonly maxFiles?: number; readonly maxFileSizeBytes?: number },
+): Promise<AutoAuditReport> {
+  const root = path.resolve(workspaceRoot)
+  scanningByWorkspace.set(root, true)
+  notify()
+
+  try {
+    const gitignore = loadGitignoreMatcher(root)
+    const committedEnvFiles = collectCommittedEnvFiles(root)
+    const files = collectWorkspaceFiles(root, options?.maxFiles ?? 500, options?.maxFileSizeBytes ?? MAX_SCAN_FILE_BYTES)
+    const staticFindings = scanFiles(root, files, {
+      gitignore,
+      maxFileSizeBytes: options?.maxFileSizeBytes ?? MAX_SCAN_FILE_BYTES,
+      committedEnvFiles,
+    })
+    const merged = mergeScanResults(root, files, staticFindings, "static")
+    const summary = getOpenSummary(merged.findings)
+    const message = formatAutoAuditMessage(files.length, summary, "LOCAL Scan")
+    return {
+      scannedFiles: files,
+      summary,
+      newFindings: merged.newlyOpened,
+      resolvedFindings: merged.resolved,
+      message,
+    }
+  } finally {
+    scanningByWorkspace.set(root, false)
+    notify()
+  }
 }
 
 export async function runAutoAudit(
@@ -291,8 +375,10 @@ export async function runAutoAudit(
 
   try {
     const config = getAutoAuditConfig(root)
+    const gitignore = loadGitignoreMatcher(root)
+    const committedEnvFiles = collectCommittedEnvFiles(root)
     const files = collectChangedFiles(root, options?.files)
-    const staticFindings = scanFiles(root, files)
+    const staticFindings = scanFiles(root, files, { gitignore, committedEnvFiles })
     const mergedStatic = mergeScanResults(root, files, staticFindings, "static")
 
     let finalFindings = mergedStatic.findings
