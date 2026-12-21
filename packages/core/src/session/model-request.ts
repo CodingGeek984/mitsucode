@@ -48,6 +48,7 @@ import { SessionRunnerModel } from "./runner/model.js"
 import { SessionSchema } from "./schema.js"
 import { SessionSystemPrompt } from "./system-prompt.js"
 import { type AttachmentPaths, toLLMMessages } from "./runner/to-llm-message.js"
+import { pruneModelMessages } from "../mitsu/context-pins.js"
 import type { SessionMessage } from "./message.js"
 
 const IMAGE_BYTES_TRIGGER = 25 * 1024 * 1024 // 25 MiB
@@ -540,11 +541,18 @@ export const layer = Layer.effect(
         system,
         messages: boundMedia(
           unsupportedParts(
-            // Strip the stored metadata hooks could read, so it never reaches the provider.
-            (converted ? shaped.messages.map(SessionHookMessage.fromHook) : input.messages).map((message) => {
-              const { metadata, ...rest } = message
-              return metadata === undefined ? message : Message.make(rest)
-            }),
+            (() => {
+              // Strip the stored metadata hooks could read, so it never reaches the provider.
+              const cleaned = (converted ? shaped.messages.map(SessionHookMessage.fromHook) : input.messages).map(
+                (message) => {
+                  const { metadata, ...rest } = message
+                  return metadata === undefined ? message : Message.make(rest)
+                },
+              )
+              return kind === "primary"
+                ? pruneModelMessages(cleaned, { workspaceRoot: session.location.directory }).messages
+                : cleaned
+            })(),
             model.capabilities,
             model.model.provider,
             model.model.api.name,

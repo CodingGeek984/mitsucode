@@ -32,6 +32,7 @@ import { EnvSecretInstructions } from "../env-secret/instructions.js"
 import { ReferenceInstructions } from "../reference/instructions.js"
 import { SkillInstructions } from "../skill/instructions.js"
 import { buildMitsuProjectInstructions } from "../mitsu/project-init.js"
+import { buildPinnedFilesInstructions } from "../mitsu/context-pins.js"
 import { Tool } from "../tool.js"
 import { modelTools } from "../tool/model-policy.js"
 import { WebSearch } from "../websearch.js"
@@ -254,6 +255,7 @@ const layer = Layer.effect(
       const mitsuPassport = environment.local
         ? buildMitsuProjectInstructions([location.directory, location.project.directory])
         : Instructions.empty
+      const mitsuPinned = environment.local ? buildPinnedFilesInstructions(location.directory) : Instructions.empty
       return {
         session,
         agent: { ...agent, info: agent.info },
@@ -269,6 +271,7 @@ const layer = Layer.effect(
           loaded.machines,
           loaded.discovery,
           mitsuPassport,
+          mitsuPinned,
           loaded.builtins,
           loaded.cwd,
           loaded.secrets,

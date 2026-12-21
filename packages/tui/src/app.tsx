@@ -77,6 +77,7 @@ import { DialogHighlights } from "./component/dialog-highlights"
 import { claim } from "./util/highlights"
 import { DialogThemeList } from "./component/dialog-theme-list"
 import { DialogHelp } from "./ui/dialog-help"
+import { DialogConfirm } from "./ui/dialog-confirm"
 import { DialogAgent } from "./component/dialog-agent"
 import { DialogSessionList } from "./component/dialog-session-list"
 import { DialogOpen, DialogOpenKey, moveOpenSession } from "./component/dialog-open"
@@ -126,6 +127,17 @@ import {
   setFallbackConfig,
   subscribeFallbackConfig,
 } from "@mitsucode/core/mitsu/fallback"
+import { formatPinsReport, pinFile, unpinFile } from "@mitsucode/core/mitsu/context-pins"
+import {
+  evaluateVerifyLoopStep,
+  getVerifyConfig,
+  resetVerifyLoop,
+  runVerification,
+  setVerifyConfig,
+  subscribeVerifyConfig,
+} from "@mitsucode/core/mitsu/verify"
+import { executeGitCommit, prepareCommit, prepareReview } from "@mitsucode/core/mitsu/git-workflow"
+import { loadSlashMacros, renderMacroTemplate } from "@mitsucode/core/mitsu/macros"
 import { FindingsOverlay } from "./component/findings-overlay"
 import { MitsuBackdrop } from "./component/mitsu-backdrop"
 import { TimeTravelOverlay } from "./component/time-travel-overlay"
@@ -827,6 +839,12 @@ function App() {
   onCleanup(
     subscribeFallbackConfig((cfg) => {
       setFallbackEnabled(cfg.enabled)
+    }),
+  )
+  const [autoVerifyEnabled, setAutoVerifyEnabled] = createSignal(getVerifyConfig().autoVerify)
+  onCleanup(
+    subscribeVerifyConfig((cfg) => {
+      setAutoVerifyEnabled(cfg.autoVerify)
     }),
   )
   const backdropMode = createMemo<BackdropMode>(() => {
@@ -1587,6 +1605,209 @@ function App() {
           }
         },
       },
+      {
+        name: "mitsu.pin",
+        title: "Pin file to protected context (/pin <path>)",
+        slash: { name: "pin", arguments: true as const },
+        category: "Context",
+        run: (input?: string) => {
+          const dir = location.ref?.directory ?? data.location.default()?.directory ?? process.cwd()
+          const target = (input ?? "").trim()
+          if (!target) {
+            const report = formatPinsReport(dir)
+            toast.show({ variant: report.variant, title: report.title, message: report.message, duration: 7000 })
+            return
+          }
+          const res = pinFile(dir, target)
+          toast.show({ variant: res.variant, title: res.title, message: res.message, duration: 6000 })
+        },
+      },
+      {
+        name: "mitsu.unpin",
+        title: "Unpin file from context (/unpin <path|--all>)",
+        slash: { name: "unpin", arguments: true as const },
+        category: "Context",
+        run: (input?: string) => {
+          const dir = location.ref?.directory ?? data.location.default()?.directory ?? process.cwd()
+          const res = unpinFile(dir, input ?? "")
+          toast.show({ variant: res.variant, title: res.title, message: res.message, duration: 6000 })
+        },
+      },
+      {
+        name: "mitsu.pins",
+        title: "List pinned context files (/pins)",
+        slash: { name: "pins" },
+        category: "Context",
+        run: () => {
+          const dir = location.ref?.directory ?? data.location.default()?.directory ?? process.cwd()
+          const res = formatPinsReport(dir)
+          toast.show({ variant: res.variant, title: res.title, message: res.message, duration: 7000 })
+        },
+      },
+      {
+        name: "mitsu.verify",
+        title: "Run local project verification & auto-repair (/verify [on|off|status|<cmd>])",
+        slash: { name: "verify", arguments: true as const },
+        category: "Turbo-Dev",
+        run: (input?: string) => {
+          const dir = location.ref?.directory ?? data.location.default()?.directory ?? process.cwd()
+          const trimmed = (input ?? "").trim()
+          const lower = trimmed.toLowerCase()
+          if (lower === "on" || lower === "off") {
+            const next = setVerifyConfig({ autoVerify: lower === "on" })
+            toast.show({
+              variant: next.autoVerify ? "success" : "warning",
+              title: `Auto-Verify: ${next.autoVerify ? "ON" : "OFF"}`,
+              message: next.autoVerify
+                ? `Auto-Verify enabled (up to ${next.maxIterations} self-repair iterations).`
+                : "Auto-Verify disabled.",
+            })
+            return
+          }
+          if (lower === "status") {
+            const cfg = getVerifyConfig()
+            toast.show({
+              variant: "info",
+              title: `Auto-Verify: ${cfg.autoVerify ? "ON" : "OFF"}`,
+              message: `Max repair iterations: ${cfg.maxIterations}. Run /verify to verify now.`,
+            })
+            return
+          }
+          const sessionKey = route.data.type === "session" ? route.data.sessionID : dir
+          if (trimmed) resetVerifyLoop(sessionKey)
+          const result = runVerification(dir, trimmed ? { customCommand: trimmed } : undefined)
+          const cfg = getVerifyConfig()
+          const decision = evaluateVerifyLoopStep(sessionKey, result, cfg.maxIterations)
+          if (decision.action === "pass") {
+            toast.show({ variant: "success", title: "Verified [0 tokens]", message: decision.message, duration: 7000 })
+            return
+          }
+          if (decision.action === "no-checks") {
+            toast.show({ variant: "info", title: "Verify", message: decision.message, duration: 7000 })
+            return
+          }
+          if (decision.action === "limit-reached") {
+            toast.show({ variant: "error", title: "Verify limit reached", message: decision.message, duration: 9000 })
+            return
+          }
+          if (decision.prompt && promptRef.current) {
+            toast.show({
+              variant: "warning",
+              title: `Verify failed (${decision.iteration}/${decision.maxIterations})`,
+              message: decision.message,
+              duration: 7000,
+            })
+            promptRef.current.set({ text: decision.prompt, files: [], agents: [], pasted: [] })
+            promptRef.current.submit()
+          } else {
+            toast.show({ variant: "error", title: "Verify failed", message: result.summary, duration: 8000 })
+          }
+        },
+      },
+      {
+        name: "mitsu.verify.toggle",
+        title: autoVerifyEnabled() ? "Disable Auto-Verify" : "Enable Auto-Verify",
+        category: "Turbo-Dev",
+        run: () => {
+          const next = setVerifyConfig({ autoVerify: !autoVerifyEnabled() })
+          toast.show({
+            variant: next.autoVerify ? "success" : "warning",
+            title: `Auto-Verify: ${next.autoVerify ? "ON" : "OFF"}`,
+            message: next.autoVerify
+              ? `Auto-Verify enabled (max ${next.maxIterations} iterations).`
+              : "Auto-Verify disabled.",
+          })
+          dialog.clear()
+        },
+      },
+      {
+        name: "mitsu.review",
+        title: "Local /scan + targeted git diff code review (/review)",
+        slash: { name: "review" },
+        category: "Turbo-Dev",
+        run: () => {
+          const dir = location.ref?.directory ?? data.location.default()?.directory ?? process.cwd()
+          const prep = prepareReview(dir)
+          if (!prep.ok) {
+            toast.show({ variant: "warning", title: "Review", message: prep.message, duration: 6000 })
+            return
+          }
+          toast.show({
+            variant: prep.localFindings.length > 0 ? "warning" : "info",
+            title: "Diff Review",
+            message: prep.message,
+            duration: 7000,
+          })
+          if (promptRef.current) {
+            promptRef.current.set({ text: prep.prompt, files: [], agents: [], pasted: [] })
+            promptRef.current.submit()
+          }
+        },
+      },
+      {
+        name: "mitsu.commit",
+        title: "Scan staged changes + Conventional Commit (/commit [hint])",
+        slash: { name: "commit", arguments: true as const },
+        category: "Turbo-Dev",
+        run: (input?: string) => {
+          const dir = location.ref?.directory ?? data.location.default()?.directory ?? process.cwd()
+          const prep = prepareCommit(dir, input)
+          if (prep.blocked) {
+            toast.show({
+              variant: "error",
+              title: "Commit blocked — secrets/CRITICAL detected",
+              message: prep.message,
+              duration: 10000,
+            })
+            dialog.setSize("xlarge")
+            dialog.replace(() => <FindingsOverlay />)
+            return
+          }
+          if (!prep.ok) {
+            toast.show({ variant: "warning", title: "Commit", message: prep.message, duration: 7000 })
+            return
+          }
+          dialog.replace(() => (
+            <DialogConfirm
+              title="Confirm git commit"
+              message={`Message:\n${prep.suggestedMessage}\n\nStaged (${prep.stagedFiles.length}):\n${prep.diffStat}`}
+              label={{ confirm: "Commit", cancel: "Cancel" }}
+              onConfirm={() => {
+                const res = executeGitCommit(dir, prep.suggestedMessage)
+                toast.show({
+                  variant: res.ok ? "success" : "error",
+                  title: res.ok ? "Committed" : "Commit failed",
+                  message: res.message,
+                  duration: 7000,
+                })
+              }}
+            />
+          ))
+        },
+      },
+      ...(() => {
+        const dir = location.ref?.directory ?? data.location.default()?.directory ?? process.cwd()
+        return loadSlashMacros(dir).map((macro) => ({
+          name: `mitsu.macro.${macro.name}`,
+          title: `${macro.title} (/${macro.name})`,
+          description: `${macro.description} [${macro.scope}]`,
+          slash: { name: macro.name, arguments: true as const },
+          category: "Macros",
+          run: (input?: string) => {
+            const rendered = renderMacroTemplate(macro.template, { workspaceRoot: dir, args: input })
+            if (!promptRef.current) {
+              toast.show({
+                variant: "warning",
+                title: `Macro /${macro.name}`,
+                message: "Open a session or prompt to execute macro.",
+              })
+              return
+            }
+            promptRef.current.set({ text: rendered, files: [], agents: [], pasted: [] })
+            promptRef.current.submit()
+          },
+        }))
+      })(),
       {
         name: "mitsu.fallback",
         title: "Provider auto-fallback (status | on | off | add <provider/model> | remove <provider/model> | reset)",

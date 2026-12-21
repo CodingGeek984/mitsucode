@@ -27,6 +27,7 @@ import { TopStatusBar } from "../../component/top-status-bar"
 import { sessionContextRadar } from "../../util/context-radar"
 import { checkContextWarning } from "@mitsucode/core/mitsu/context-radar"
 import { consumeModifiedFiles, getAutoAuditConfig, runAutoAudit } from "@mitsucode/core/mitsu/auto-audit"
+import { evaluateVerifyLoopStep, getVerifyConfig, runVerification } from "@mitsucode/core/mitsu/verify"
 import { PatchDiff } from "../../component/patch-diff"
 import { useTheme, useThemes } from "../../context/theme"
 import {
@@ -346,7 +347,7 @@ export function Session(props: {
     })
   })
 
-  // Auto-Audit Loop: run static security audit automatically when an agent turn with edits completes.
+  // Auto-Audit & Auto-Verify Loop: run local checks automatically when an agent turn with edits completes.
   let wasSessionRunning = false
   createEffect(() => {
     const running = data.session.status(route.sessionID) === "running"
@@ -358,26 +359,61 @@ export function Session(props: {
     wasSessionRunning = false
     const dir = location()?.directory
     if (!dir) return
-    if (!getAutoAuditConfig(dir).autoAudit) return
-    // Only auto-audit files actually modified during this turn (avoid spamming on greetings in dirty git repos).
+    // Only trigger on files actually modified during this turn (avoid spamming on greetings in dirty git repos).
     const changed = consumeModifiedFiles(dir)
     if (changed.length === 0) return
-    void runAutoAudit(dir, { files: changed })
-      .then((report) => {
-        toast.show({
-          variant: report.summary.total === 0 ? "success" : "warning",
-          title: "Auto-Audit",
-          message: report.message,
-          duration: 7000,
+
+    if (getAutoAuditConfig(dir).autoAudit) {
+      void runAutoAudit(dir, { files: changed })
+        .then((report) => {
+          toast.show({
+            variant: report.summary.total === 0 ? "success" : "warning",
+            title: "Auto-Audit",
+            message: report.message,
+            duration: 7000,
+          })
         })
-      })
-      .catch((error) => {
+        .catch((error) => {
+          toast.show({
+            variant: "warning",
+            title: "Auto-Audit",
+            message: error instanceof Error ? error.message : String(error),
+          })
+        })
+    }
+
+    const verifyCfg = getVerifyConfig()
+    if (verifyCfg.autoVerify) {
+      const verifyResult = runVerification(dir)
+      const decision = evaluateVerifyLoopStep(route.sessionID, verifyResult, verifyCfg.maxIterations)
+      if (decision.action === "pass") {
+        toast.show({
+          variant: "success",
+          title: "Auto-Verify",
+          message: decision.message,
+          duration: 6000,
+        })
+      } else if (decision.action === "fix" && decision.prompt) {
         toast.show({
           variant: "warning",
-          title: "Auto-Audit",
-          message: error instanceof Error ? error.message : String(error),
+          title: `Auto-Verify (${decision.iteration}/${decision.maxIterations})`,
+          message: decision.message,
+          duration: 7000,
         })
-      })
+        const composer = promptRef.current
+        if (composer) {
+          composer.set({ text: decision.prompt, files: [], agents: [], pasted: [] })
+          composer.submit()
+        }
+      } else if (decision.action === "limit-reached") {
+        toast.show({
+          variant: "error",
+          title: "Auto-Verify stopped",
+          message: decision.message,
+          duration: 9000,
+        })
+      }
+    }
   })
 
   const scrollAcceleration = createMemo(() => getScrollAcceleration(config))
