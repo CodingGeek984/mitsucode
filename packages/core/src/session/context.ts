@@ -256,6 +256,15 @@ const layer = Layer.effect(
         ? buildMitsuProjectInstructions([location.directory, location.project.directory])
         : Instructions.empty
       const mitsuPinned = environment.local ? buildPinnedFilesInstructions(location.directory) : Instructions.empty
+      const mitsuSymbolMap = environment.local
+        ? yield* Effect.tryPromise({
+            try: async () => {
+              const mod = await import("../mitsu/symbol-map.js")
+              return mod.buildSymbolMapInstructions(location.directory)
+            },
+            catch: () => Instructions.empty,
+          }).pipe(Effect.orElseSucceed(() => Instructions.empty))
+        : Instructions.empty
       return {
         session,
         agent: { ...agent, info: agent.info },
@@ -272,6 +281,7 @@ const layer = Layer.effect(
           loaded.discovery,
           mitsuPassport,
           mitsuPinned,
+          mitsuSymbolMap,
           loaded.builtins,
           loaded.cwd,
           loaded.secrets,

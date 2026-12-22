@@ -28,6 +28,7 @@ import { sessionContextRadar } from "../../util/context-radar"
 import { checkContextWarning } from "@mitsucode/core/mitsu/context-radar"
 import { consumeModifiedFiles, getAutoAuditConfig, runAutoAudit } from "@mitsucode/core/mitsu/auto-audit"
 import { evaluateVerifyLoopStep, getVerifyConfig, runVerification } from "@mitsucode/core/mitsu/verify"
+import { isSprintMode, runPostSprintChecks } from "@mitsucode/core/mitsu/sprint"
 import { PatchDiff } from "../../component/patch-diff"
 import { useTheme, useThemes } from "../../context/theme"
 import {
@@ -382,8 +383,19 @@ export function Session(props: {
         })
     }
 
+    const sprintActive = isSprintMode(route.sessionID) || isSprintMode(dir)
+    if (sprintActive) {
+      const sprintReport = runPostSprintChecks(dir, changed)
+      toast.show({
+        variant: sprintReport.ok ? "success" : "warning",
+        title: "Sprint Post-Check [0 tokens]",
+        message: sprintReport.summary,
+        duration: 7000,
+      })
+    }
+
     const verifyCfg = getVerifyConfig()
-    if (verifyCfg.autoVerify) {
+    if (verifyCfg.autoVerify && !sprintActive) {
       const verifyResult = runVerification(dir)
       const decision = evaluateVerifyLoopStep(route.sessionID, verifyResult, verifyCfg.maxIterations)
       if (decision.action === "pass") {
@@ -2458,6 +2470,7 @@ function AssistantFooter(props: { message: SessionMessageAssistant }) {
   const messages = createMemo(() => data.session.message.list(ctx.sessionID))
   const turn = () => ({ index: ctx.messageIndex(props.message.id), legacy: ctx.legacyTurns() })
   const duration = createMemo(() => SessionTurn.duration(messages(), props.message, turn()))
+  const ttftMs = createMemo(() => SessionTurn.ttft(messages(), props.message, turn()))
   const tokensPerSecond = createMemo(() => SessionTurn.tokensPerSecond(messages(), props.message, turn()))
   const interrupted = createMemo(() => props.message.error?.message === "Step interrupted")
   const freeLimit = createMemo(() => props.message.error?.type === "provider.free-limit")
@@ -2486,6 +2499,9 @@ function AssistantFooter(props: { message: SessionMessageAssistant }) {
           </span>
           <Show when={ctx.terminal.width >= 28}>
             <span style={{ fg: theme.text.muted }}> · {model()}</span>
+          </Show>
+          <Show when={ttftMs() !== undefined && ttftMs()! > 0 && ctx.terminal.width >= 36}>
+            <span style={{ fg: theme.text.muted }}> · TTFT {(ttftMs()! / 1000).toFixed(1)}s</span>
           </Show>
           <Show when={duration() && (ctx.terminal.width < 28 || ctx.terminal.width >= 36)}>
             <span style={{ fg: theme.text.muted }}> · {Locale.duration(duration())}</span>

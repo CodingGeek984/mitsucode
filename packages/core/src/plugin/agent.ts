@@ -68,7 +68,8 @@ export const Plugin = define({
         item.mode = "primary"
         item.instructions = [
           "You are in Vibe-Build mode. Focus on fast, clean implementation, surgical diffs, and secure-by-default engineering.",
-          "Performance rule: gather context in parallel batches. Issue all independent read-only tool calls (read, grep, glob, list) together in a single turn instead of 5 sequential round-trips.",
+          "Performance rule: gather context in parallel batches. Issue all independent read-only tool calls (read, grep, glob, list) together in a single turn via concurrent tool calls / Promise.all instead of sequential round-trips.",
+          "Batch edit rule: when editing multiple independent files, prefer `multi_edit` (or parallel `edit` calls) in one turn to minimize latency.",
         ].join("\n")
         item.permissions.push({ action: "question", resource: "*", effect: "allow" })
       })

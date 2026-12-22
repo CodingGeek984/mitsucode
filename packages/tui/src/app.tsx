@@ -1769,6 +1769,84 @@ function App() {
         },
       },
       {
+        name: "mitsu.map",
+        title: "Local repository symbol map — 0 tokens (/map [refresh|stats])",
+        slash: { name: "map", arguments: true as const },
+        category: "Hyper-Dev",
+        run: (input?: string) => {
+          const dir = location.ref?.directory ?? data.location.default()?.directory ?? process.cwd()
+          void import("@mitsucode/core/mitsu/symbol-map")
+            .then((mod) => {
+              const res = mod.runMapCommand(dir, input)
+              toast.show({
+                variant: "info",
+                title: res.title,
+                message: res.message,
+                duration: 9000,
+              })
+            })
+            .catch((error) => {
+              toast.show({
+                variant: "error",
+                title: "Symbol Map failed",
+                message: error instanceof Error ? error.message : String(error),
+              })
+            })
+        },
+      },
+      {
+        name: "mitsu.sprint",
+        title: "Ultra-concise Hyper-Dev sprint mode (/sprint <task> | on | off)",
+        slash: { name: "sprint", arguments: true as const },
+        category: "Hyper-Dev",
+        run: (input?: string) => {
+          const dir = location.ref?.directory ?? data.location.default()?.directory ?? process.cwd()
+          const sessionKey = route.data.type === "session" ? route.data.sessionID : dir
+          const trimmed = (input ?? "").trim()
+          const lower = trimmed.toLowerCase()
+          void import("@mitsucode/core/mitsu/sprint").then((mod) => {
+            if (!trimmed || lower === "toggle") {
+              const next = mod.toggleSprintMode(sessionKey)
+              toast.show({
+                variant: next ? "success" : "warning",
+                title: `Sprint Mode: ${next ? "ON" : "OFF"}`,
+                message: next
+                  ? "Ultra-concise mode active: parallel reads, batch multi_edit, auto /scan + /verify."
+                  : "Sprint Mode disabled.",
+              })
+              return
+            }
+            if (lower === "on" || lower === "off") {
+              const next = mod.setSprintMode(sessionKey, lower === "on")
+              toast.show({
+                variant: next ? "success" : "warning",
+                title: `Sprint Mode: ${next ? "ON" : "OFF"}`,
+                message: next ? "Sprint Mode enabled for this session." : "Sprint Mode disabled.",
+              })
+              return
+            }
+            mod.setSprintMode(sessionKey, true)
+            const composer = promptRef.current
+            if (composer) {
+              composer.set({ text: mod.buildSprintPrompt(trimmed), files: [], agents: [], pasted: [] })
+              composer.submit()
+              toast.show({
+                variant: "info",
+                title: "Sprint Started",
+                message: "Parallel context + batch edits + instant /scan & /verify.",
+                duration: 5000,
+              })
+            } else {
+              toast.show({
+                variant: "warning",
+                title: "Sprint Mode ON",
+                message: "Open a session prompt to dispatch sprint tasks.",
+              })
+            }
+          })
+        },
+      },
+      {
         name: "mitsu.verify",
         title: "Run local project verification & auto-repair (/verify [on|off|status|<cmd>])",
         slash: { name: "verify", arguments: true as const },

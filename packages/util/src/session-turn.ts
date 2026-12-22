@@ -34,6 +34,38 @@ export function duration(messages: readonly Message[], message: Message, options
   return Math.max(0, message.time.completed - (input?.time.created ?? message.time.created))
 }
 
+/** Milliseconds from request dispatch until the first output token arrived, or undefined when unavailable. */
+export function ttft(messages: readonly Message[], message: Message, options: Options = {}) {
+  const steps = turnSteps(messages, message, options)
+  const firstWithToken = steps.find((step) => step.time.firstToken !== undefined)
+  if (firstWithToken && firstWithToken.time.firstToken !== undefined) {
+    return Math.max(0, firstWithToken.time.firstToken - firstWithToken.time.created)
+  }
+  if (message.time.firstToken !== undefined) {
+    return Math.max(0, message.time.firstToken - message.time.created)
+  }
+  return undefined
+}
+
+/** Formats compact speed telemetry string, e.g. `TTFT 0.8s · 4.2s · 38 tok/s`. */
+export function formatSpeedMetrics(input: {
+  readonly ttftMs?: number
+  readonly durationMs?: number
+  readonly tokensPerSecond?: number
+}): string {
+  const parts: string[] = []
+  if (input.ttftMs !== undefined && input.ttftMs > 0) {
+    parts.push(`TTFT ${(input.ttftMs / 1000).toFixed(1)}s`)
+  }
+  if (input.durationMs !== undefined && input.durationMs > 0) {
+    parts.push(`${(input.durationMs / 1000).toFixed(1)}s`)
+  }
+  if (input.tokensPerSecond !== undefined && input.tokensPerSecond > 0) {
+    parts.push(`${Math.round(input.tokensPerSecond)} tok/s`)
+  }
+  return parts.join(" · ")
+}
+
 /**
  * The fastest rate a step's first-token window is trusted to show. Providers can deliver tokens they generated before
  * their first output event, such as a buffered tool call, in one burst; dividing those tokens by the burst alone
