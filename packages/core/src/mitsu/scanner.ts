@@ -4,7 +4,7 @@ import path from "path"
 
 export type FindingSeverity = "CRITICAL" | "HIGH" | "MEDIUM" | "LOW"
 export type FindingStatus = "OPEN" | "FIXED" | "IGNORED"
-export type FindingSource = "static" | "deps" | "docker" | "probe" | "sec-audit"
+export type FindingSource = "static" | "deps" | "docker" | "probe" | "sec-audit" | "asset" | "web" | "tool"
 
 export interface Finding {
   readonly id: string
@@ -18,6 +18,7 @@ export interface Finding {
   readonly snippet: string
   readonly description: string
   readonly recommendation: string
+  readonly reproCommand?: string
   status: FindingStatus
   readonly source: FindingSource
   readonly createdAt: string

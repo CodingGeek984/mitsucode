@@ -51,7 +51,27 @@ export function formatFindingSourceTag(source: FindingSource): string {
   if (source === "deps") return "[DEPS]"
   if (source === "docker") return "[DOCKER]"
   if (source === "probe") return "[PROBE]"
+  if (source === "asset") return "[ASSET]"
+  if (source === "web") return "[WEB]"
+  if (source === "tool") return "[TOOL]"
   return "[AI]"
+}
+
+export function calculateRiskScore(openFindings: readonly Finding[]): {
+  readonly score: number
+  readonly rating: "LOW" | "MODERATE" | "HIGH" | "CRITICAL"
+} {
+  let score = 0
+  for (const item of openFindings) {
+    if (item.severity === "CRITICAL") score += 25
+    else if (item.severity === "HIGH") score += 12
+    else if (item.severity === "MEDIUM") score += 5
+    else score += 1
+  }
+  const capped = Math.min(100, score)
+  const rating =
+    capped >= 50 ? "CRITICAL" : capped >= 25 ? "HIGH" : capped >= 10 ? "MODERATE" : "LOW"
+  return { score: capped, rating }
 }
 
 function formatTimestampForFilename(date: Date): string {
@@ -154,7 +174,11 @@ export function collectSecurityAuditReport(workspaceRoot: string, now = new Date
   }
 }
 
-export function renderMarkdownReport(data: SecurityAuditReportData): string {
+export function renderMarkdownReport(
+  data: SecurityAuditReportData,
+  auditStateSection?: string,
+): string {
+  const risk = calculateRiskScore(data.openFindings)
   const lines: string[] = [
     "# MitsuCode Security Audit Report",
     "",
@@ -162,6 +186,7 @@ export function renderMarkdownReport(data: SecurityAuditReportData): string {
     `- **Date**: ${data.generatedAt}`,
     `- **Scope Mode**: \`${data.scopeConfig.mode}\``,
     `- **Guard Mode**: \`${data.guardMode}\``,
+    `- **Risk Score**: **${risk.score}/100 (${risk.rating})**`,
     "",
     "## Executive Summary",
     "",
@@ -175,7 +200,7 @@ export function renderMarkdownReport(data: SecurityAuditReportData): string {
     "",
     "| Source | Open | Fixed | Ignored |",
     "| --- | ---: | ---: | ---: |",
-    ...(["static", "deps", "docker", "probe", "sec-audit"] as const).map((source) => {
+    ...(["asset", "web", "static", "deps", "docker", "probe", "tool", "sec-audit"] as const).map((source) => {
       const open = data.openFindings.filter((f) => f.source === source).length
       const fixed = data.remediatedFindings.filter((f) => f.source === source).length
       const ignored = data.ignoredFindings.filter((f) => f.source === source).length
@@ -201,11 +226,33 @@ export function renderMarkdownReport(data: SecurityAuditReportData): string {
         "```",
         item.snippet,
         "```",
+      )
+      if (item.reproCommand) {
+        lines.push(`- **Manual Verification**: \`${item.reproCommand}\``)
+      }
+      lines.push(
         `- **Risk**: ${item.description}`,
         `- **Remediation Steps**: ${item.recommendation}`,
         "",
       )
     }
+  }
+
+  lines.push("## Prioritized Remediation Plan", "")
+  if (data.openFindings.length === 0) {
+    lines.push("All checks passed. Maintain pre-commit secret scanning and periodic dependency audits.", "")
+  } else {
+    const priorityOrder = [...data.openFindings].slice(0, 10)
+    priorityOrder.forEach((item, idx) => {
+      lines.push(
+        `${idx + 1}. **[${item.severity}] ${formatFindingSourceTag(item.source)}** \`${item.ruleId}\` (${item.file}) — ${item.recommendation}`,
+      )
+    })
+    lines.push("")
+  }
+
+  if (auditStateSection) {
+    lines.push(auditStateSection, "")
   }
 
   lines.push("## Remediated Issues", "")
@@ -263,14 +310,18 @@ export function exportSecurityReport(
 export const SECURITY_AUDIT_MD_FILENAME = "SECURITY_AUDIT.md"
 
 /**
- * Exports all current findings ([LOCAL], [DEPS], [DOCKER], [PROBE], [AI])
- * into `<workspaceRoot>/SECURITY_AUDIT.md` for `/audit-report`.
+ * Exports all current findings ([ASSET], [WEB], [LOCAL], [DEPS], [DOCKER], [PROBE], [TOOL], [AI])
+ * and optional Audit State into `<workspaceRoot>/SECURITY_AUDIT.md` for `/audit-report`.
  */
-export function exportAuditReportMd(workspaceRoot: string, now = new Date()): ExportedReport {
+export function exportAuditReportMd(
+  workspaceRoot: string,
+  now = new Date(),
+  auditStateSection?: string,
+): ExportedReport {
   const root = path.resolve(workspaceRoot)
   const data = collectSecurityAuditReport(root, now)
   const filePath = path.join(root, SECURITY_AUDIT_MD_FILENAME)
-  fs.writeFileSync(filePath, renderMarkdownReport(data), "utf8")
+  fs.writeFileSync(filePath, renderMarkdownReport(data, auditStateSection), "utf8")
   const summary = `Verdict: ${data.verdict} · Open: ${data.openFindings.length} · Fixed: ${data.remediatedFindings.length} · Saved: ${SECURITY_AUDIT_MD_FILENAME}`
   return { format: "md", filePath, data, summary }
 }

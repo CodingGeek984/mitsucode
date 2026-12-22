@@ -1312,7 +1312,7 @@ function App() {
       },
       {
         name: "mitsu.scope",
-        title: "Filesystem scope lock (status | lock | unlock | allow <path> | deny <pattern> | init)",
+        title: "Scope manager: targets (add|remove|list|clear) & filesystem (status|lock|unlock|allow|deny|init)",
         slash: { name: "scope", arguments: true as const },
         category: "Security",
         run: (input?: string) => {
@@ -1321,6 +1321,41 @@ function App() {
           const [sub = "status", ...rest] = trimmed.split(/\s+/)
           const cmd = sub.toLowerCase()
           const value = rest.join(" ").trim()
+
+          if (cmd === "add" || cmd === "remove" || cmd === "list" || cmd === "clear") {
+            void import("@mitsucode/core/mitsu/target-scope").then((mod) => {
+              if (cmd === "list") {
+                toast.show({
+                  variant: "info",
+                  title: "Authorized Audit Scope",
+                  message: mod.formatTargetScopeList(dir),
+                  duration: 8000,
+                })
+                return
+              }
+              if (cmd === "clear") {
+                const res = mod.clearTargetScope(dir)
+                toast.show({ variant: "warning", title: "Target Scope Cleared", message: res.message })
+                return
+              }
+              if (!value) {
+                toast.show({
+                  variant: "warning",
+                  title: `Usage: /scope ${cmd} <domain|ip|cidr|url>`,
+                  message: "Specify a target domain, IP, CIDR, or URL.",
+                })
+                return
+              }
+              const res = cmd === "add" ? mod.addTargetToScope(dir, value) : mod.removeTargetFromScope(dir, value)
+              toast.show({
+                variant: res.ok ? "success" : "warning",
+                title: cmd === "add" ? "Scope Target Added" : "Scope Target Removed",
+                message: res.message,
+                duration: 7000,
+              })
+            })
+            return
+          }
 
           if (!trimmed || cmd === "status") {
             const cfg = getScopeConfig(dir)
@@ -1371,7 +1406,126 @@ function App() {
           toast.show({
             variant: "warning",
             title: "Usage: /scope",
-            message: "Expected: /scope status | lock | unlock | allow <path> | deny <pattern> | init",
+            message: "Expected: /scope add <target> | remove <target> | list | clear | status | lock | unlock | allow <path> | deny <pattern> | init",
+          })
+        },
+      },
+      {
+        name: "mitsu.osint",
+        title: "Passive asset inventory (DNS/RDAP/TLS/CT/HTTP/profiles) — 0 tokens (/osint <target>)",
+        slash: { name: "osint", arguments: true as const },
+        category: "Security",
+        run: (input?: string) => {
+          const dir = location.ref?.directory ?? data.location.default()?.directory ?? process.cwd()
+          const target = (input ?? "").trim()
+          if (!target) {
+            toast.show({
+              variant: "warning",
+              title: "Usage: /osint <domain|url|ip|@username>",
+              message: "Passive 0-token asset inventory.",
+            })
+            return
+          }
+          toast.show({ variant: "info", title: "Running /osint...", message: `Passive inventory for ${target} [0 tokens]` })
+          void import("@mitsucode/core/mitsu/osint")
+            .then((mod) => mod.runPassiveOsint(dir, target))
+            .then((report) => {
+              toast.show({
+                variant: report.findings.length > 0 ? "warning" : "success",
+                title: "Passive Asset Inventory [0 tokens]",
+                message: report.message,
+                duration: 9000,
+              })
+              if (report.findings.length > 0) {
+                dialog.setSize("xlarge")
+                dialog.replace(() => <FindingsOverlay />)
+              }
+            })
+            .catch((error) => {
+              toast.show({
+                variant: "error",
+                title: "OSINT failed",
+                message: error instanceof Error ? error.message : String(error),
+              })
+            })
+        },
+      },
+      {
+        name: "mitsu.audit-web",
+        title: "Non-destructive Web/API config audit — 0 tokens (/audit-web <url>)",
+        slash: { name: "audit-web", arguments: true as const },
+        category: "Security",
+        run: (input?: string) => {
+          const dir = location.ref?.directory ?? data.location.default()?.directory ?? process.cwd()
+          const target = (input ?? "").trim()
+          if (!target) {
+            toast.show({
+              variant: "warning",
+              title: "Usage: /audit-web <url>",
+              message: "Audits localhost or targets added via `/scope add <target>`.",
+            })
+            return
+          }
+          void import("@mitsucode/core/mitsu/audit-web")
+            .then((mod) => mod.runAuditWeb(dir, target))
+            .then((report) => {
+              toast.show({
+                variant: report.blocked || !report.ok ? "error" : report.findings.length > 0 ? "warning" : "success",
+                title: report.blocked ? "Blocked by GUARD/Scope" : "Web/API Audit [0 tokens]",
+                message: report.message,
+                duration: 9000,
+              })
+              if (report.ok && report.findings.length > 0) {
+                dialog.setSize("xlarge")
+                dialog.replace(() => <FindingsOverlay />)
+              }
+            })
+            .catch((error) => {
+              toast.show({
+                variant: "error",
+                title: "Web audit failed",
+                message: error instanceof Error ? error.message : String(error),
+              })
+            })
+        },
+      },
+      {
+        name: "mitsu.jwt",
+        title: "Inspect JWT header/payload/alg/exp — 0 tokens (/jwt <token>)",
+        slash: { name: "jwt", arguments: true as const },
+        category: "Security",
+        run: (input?: string) => {
+          const dir = location.ref?.directory ?? data.location.default()?.directory ?? process.cwd()
+          const token = (input ?? "").trim()
+          if (!token) {
+            toast.show({ variant: "warning", title: "Usage: /jwt <token>", message: "Paste a JWT to inspect locally." })
+            return
+          }
+          void import("@mitsucode/core/mitsu/audit-web").then((mod) => {
+            const report = mod.inspectJwt(token, dir)
+            toast.show({
+              variant: !report.ok ? "error" : report.issues.length > 0 ? "warning" : "success",
+              title: "JWT Inspector [0 tokens]",
+              message: report.message,
+              duration: 9000,
+            })
+          })
+        },
+      },
+      {
+        name: "mitsu.tools",
+        title: "System diagnostic CLI utilities status (/tools)",
+        slash: { name: "tools" },
+        category: "Security",
+        run: () => {
+          void import("@mitsucode/core/mitsu/tools-bridge").then((mod) => {
+            const status = mod.formatToolsStatus(mod.detectDiagnosticTools())
+            toast.show({
+              variant: "info",
+              title: status.title,
+              message: status.message,
+              duration: 9000,
+            })
           })
         },
       },
