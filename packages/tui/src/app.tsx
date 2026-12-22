@@ -1830,31 +1830,210 @@ function App() {
       },
       {
         name: "mitsu.audit-report",
-        title: "Export all findings ([LOCAL]/[DEPS]/[DOCKER]/[PROBE]/[AI]) to SECURITY_AUDIT.md (/audit-report)",
+        title: "Export all findings ([ASSET]/[WEB]/[LOCAL]/[DEPS]/[DOCKER]/[TOOL]/[AI]) + Audit State to SECURITY_AUDIT.md (/audit-report)",
         slash: { name: "audit-report" },
         category: "Security",
         run: () => {
           const dir = location.ref?.directory ?? data.location.default()?.directory ?? process.cwd()
-          try {
-            const exported = exportAuditReportMd(dir)
+          void import("@mitsucode/core/mitsu/audit-state")
+            .then((auditMod) => {
+              const state = auditMod.loadAuditState()
+              const stateSection =
+                state.hosts.length + state.vulns.length + state.creds.length + state.sessions.length > 0
+                  ? auditMod.formatAuditStateMarkdown(state)
+                  : undefined
+              const exported = exportAuditReportMd(dir, new Date(), stateSection)
+              toast.show({
+                variant:
+                  exported.data.verdict === "CRITICAL RISK"
+                    ? "error"
+                    : exported.data.verdict === "NEEDS HARDENING"
+                      ? "warning"
+                      : "success",
+                title: "SECURITY_AUDIT.md exported",
+                message: exported.summary,
+                duration: 9000,
+              })
+            })
+            .catch((error) => {
+              toast.show({
+                variant: "error",
+                title: "Audit report export failed",
+                message: error instanceof Error ? error.message : String(error),
+              })
+            })
+        },
+      },
+      {
+        name: "mitsu.status",
+        title: "Show Audit State overview, autonomy mode, and sandbox status (/status)",
+        slash: { name: "status" },
+        category: "Audit Workflow",
+        run: () => {
+          const dir = location.ref?.directory ?? data.location.default()?.directory ?? process.cwd()
+          void Promise.all([
+            import("@mitsucode/core/mitsu/audit-state"),
+            import("@mitsucode/core/mitsu/autonomy"),
+            import("@mitsucode/core/mitsu/sandbox"),
+          ]).then(([auditMod, modeMod, sandboxMod]) => {
+            const state = auditMod.loadAuditState()
+            const mode = modeMod.getAutonomyMode(dir)
+            const sb = sandboxMod.getSandboxConfig(dir)
             toast.show({
-              variant:
-                exported.data.verdict === "CRITICAL RISK"
-                  ? "error"
-                  : exported.data.verdict === "NEEDS HARDENING"
-                    ? "warning"
-                    : "success",
-              title: "SECURITY_AUDIT.md exported",
-              message: exported.summary,
+              variant: "info",
+              title: `Audit Status (${state.name})`,
+              message: `${auditMod.formatAuditSummaryToast(state)} · Mode: ${mode.toUpperCase()} · Sandbox: ${sb.enabled ? "ON" : "OFF"}`,
               duration: 9000,
             })
-          } catch (error) {
+          })
+        },
+      },
+      {
+        name: "mitsu.hosts",
+        title: "List tracked hosts & open ports in Audit State (/hosts)",
+        slash: { name: "hosts" },
+        category: "Audit Workflow",
+        run: () => {
+          void import("@mitsucode/core/mitsu/audit-state").then((mod) => {
+            const state = mod.loadAuditState()
+            const msg =
+              state.hosts.length === 0
+                ? "No hosts recorded yet. Run /osint, /tools, or import nmap output."
+                : state.hosts
+                    .map((h) => `${h.host}${h.ports.length ? ` [${h.ports.map((p) => p.port).join(",")}]` : ""}`)
+                    .join(" · ")
+            toast.show({ variant: "info", title: `Audit Hosts (${state.hosts.length})`, message: msg, duration: 9000 })
+          })
+        },
+      },
+      {
+        name: "mitsu.vulns",
+        title: "List tracked vulnerabilities in Audit State (/vulns)",
+        slash: { name: "vulns" },
+        category: "Audit Workflow",
+        run: () => {
+          void import("@mitsucode/core/mitsu/audit-state").then((mod) => {
+            const state = mod.loadAuditState()
+            const msg =
+              state.vulns.length === 0
+                ? "No vulnerabilities recorded in Audit State."
+                : state.vulns.map((v) => `[${v.severity}/${v.status}] ${v.title} (${v.host})`).slice(0, 6).join(" · ")
+            toast.show({ variant: state.vulns.length ? "warning" : "success", title: `Audit Vulns (${state.vulns.length})`, message: msg, duration: 9000 })
+          })
+        },
+      },
+      {
+        name: "mitsu.creds",
+        title: "List leaked project secrets/keys tracked in Audit State (/creds)",
+        slash: { name: "creds" },
+        category: "Audit Workflow",
+        run: () => {
+          void import("@mitsucode/core/mitsu/audit-state").then((mod) => {
+            const state = mod.loadAuditState()
+            const msg =
+              state.creds.length === 0
+                ? "No leaked project secrets/keys recorded."
+                : state.creds.map((c) => `[${c.type}/${c.status}] ${c.source}: ${c.maskedValue}`).slice(0, 6).join(" · ")
+            toast.show({ variant: state.creds.length ? "warning" : "success", title: `Tracked Secret Leaks (${state.creds.length})`, message: msg, duration: 9000 })
+          })
+        },
+      },
+      {
+        name: "mitsu.audit",
+        title: "Manage persistent audit workspaces (/audit [new|use|list|export])",
+        slash: { name: "audit", arguments: true as const },
+        category: "Audit Workflow",
+        run: (input?: string) => {
+          const dir = location.ref?.directory ?? data.location.default()?.directory ?? process.cwd()
+          const [sub = "list", ...rest] = (input ?? "").trim().split(/\s+/)
+          const cmd = sub.toLowerCase()
+          const name = rest.join("-").trim()
+          void import("@mitsucode/core/mitsu/audit-state").then((mod) => {
+            if (cmd === "new" && name) {
+              const s = mod.createAudit(name)
+              toast.show({ variant: "success", title: "Audit Created", message: mod.formatAuditSummaryToast(s) })
+              return
+            }
+            if (cmd === "use" && name) {
+              const s = mod.useAudit(name)
+              toast.show({ variant: "success", title: "Active Audit Switched", message: mod.formatAuditSummaryToast(s) })
+              return
+            }
+            if (cmd === "export") {
+              const s = mod.loadAuditState()
+              const exported = exportAuditReportMd(dir, new Date(), mod.formatAuditStateMarkdown(s))
+              toast.show({ variant: "success", title: "Audit Exported", message: exported.summary, duration: 9000 })
+              return
+            }
+            const list = mod.listAudits()
+            const active = mod.getActiveAuditName()
             toast.show({
-              variant: "error",
-              title: "Audit report export failed",
-              message: error instanceof Error ? error.message : String(error),
+              variant: "info",
+              title: `Audits (active: ${active})`,
+              message: list.length ? list.join(", ") : "No saved audits yet. Use /audit new <name>.",
+              duration: 8000,
             })
-          }
+          })
+        },
+      },
+      {
+        name: "mitsu.mode",
+        title: "Switch autonomy mode (/mode [guided|auto|free])",
+        slash: { name: "mode", arguments: true as const },
+        category: "Audit Workflow",
+        run: (input?: string) => {
+          const dir = location.ref?.directory ?? data.location.default()?.directory ?? process.cwd()
+          const arg = (input ?? "").trim().toLowerCase()
+          void import("@mitsucode/core/mitsu/autonomy").then((mod) => {
+            if (arg === "guided" || arg === "auto" || arg === "free") {
+              mod.setAutonomyMode(dir, arg)
+              toast.show({
+                variant: "success",
+                title: `Autonomy Mode: ${arg.toUpperCase()}`,
+                message: mod.describeAutonomyMode(arg),
+                duration: 7000,
+              })
+              return
+            }
+            const cur = mod.getAutonomyMode(dir)
+            toast.show({
+              variant: "info",
+              title: `Autonomy Mode: ${cur.toUpperCase()}`,
+              message: `${mod.describeAutonomyMode(cur)} (Usage: /mode guided | auto | free)`,
+              duration: 7000,
+            })
+          })
+        },
+      },
+      {
+        name: "mitsu.sandbox",
+        title: "Docker isolated execution sandbox (/sandbox [on|off|status])",
+        slash: { name: "sandbox", arguments: true as const },
+        category: "Audit Workflow",
+        run: (input?: string) => {
+          const dir = location.ref?.directory ?? data.location.default()?.directory ?? process.cwd()
+          const arg = (input ?? "").trim().toLowerCase()
+          void import("@mitsucode/core/mitsu/sandbox").then((mod) => {
+            if (arg === "on" || arg === "off") {
+              const cfg = mod.setSandboxEnabled(dir, arg === "on")
+              const docker = mod.checkDockerStatus()
+              toast.show({
+                variant: cfg.enabled && !docker.available ? "warning" : "success",
+                title: `Sandbox: ${cfg.enabled ? "ON" : "OFF"}`,
+                message: `${docker.message} · image=${cfg.image} · network=${cfg.network} · read-only`,
+                duration: 8000,
+              })
+              return
+            }
+            const cfg = mod.getSandboxConfig(dir)
+            const docker = mod.checkDockerStatus()
+            toast.show({
+              variant: "info",
+              title: `Sandbox: ${cfg.enabled ? "ON" : "OFF"}`,
+              message: `${docker.message} · image=${cfg.image} · cpus=${cfg.cpus} · mem=${cfg.memory}`,
+              duration: 8000,
+            })
+          })
         },
       },
       {

@@ -65,11 +65,14 @@ const TIMEOUT_NETWORK_CODES = new Set([
   "ENETDOWN",
 ])
 
-const AUTO_PROVIDER_ORDER = ["openrouter", "google", "groq"] as const
+const AUTO_PROVIDER_ORDER = ["openrouter", "google", "groq", "ollama", "vllm", "lmstudio"] as const
 const AUTO_PROVIDER_ENV_KEYS: Readonly<Record<(typeof AUTO_PROVIDER_ORDER)[number], readonly string[]>> = {
   openrouter: ["OPENROUTER_API_KEY"],
   google: ["GEMINI_API_KEY", "GOOGLE_API_KEY", "GOOGLE_GENERATIVE_AI_API_KEY"],
   groq: ["GROQ_API_KEY"],
+  ollama: ["OLLAMA_HOST", "OLLAMA_BASE_URL"],
+  vllm: ["VLLM_BASE_URL", "VLLM_API_KEY"],
+  lmstudio: ["LMSTUDIO_BASE_URL"],
 }
 
 const listeners = new Set<(config: FallbackConfig) => void>()

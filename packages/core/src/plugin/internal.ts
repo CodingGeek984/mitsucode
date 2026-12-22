@@ -78,6 +78,7 @@ import { Watcher } from "../filesystem/watcher.js"
 import { PatchTool } from "../tool/plugin/patch.js"
 import { EditTool } from "../tool/plugin/edit.js"
 import { MultiEditTool } from "../tool/plugin/multi-edit.js"
+import { LoadKnowledgeTool } from "../tool/plugin/load-knowledge.js"
 import { EnvSecretTool } from "../tool/plugin/env-secret.js"
 import { GlobTool } from "../tool/plugin/glob.js"
 import { GrepTool } from "../tool/plugin/grep.js"
@@ -240,6 +241,7 @@ const pre = [
   IdentityPlugin.Plugin,
   EditTool.Plugin,
   MultiEditTool.Plugin,
+  LoadKnowledgeTool.Plugin,
   EnvSecretTool.Plugin,
   GlobTool.Plugin,
   GrepTool.Plugin,

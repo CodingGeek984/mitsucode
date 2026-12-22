@@ -4,6 +4,7 @@ import { define } from "@mitsucode/plugin/effect/plugin"
 import { Effect, Stream } from "effect"
 import { Agent } from "../agent.js"
 import { Flag } from "../flag.js"
+import { getSubagentPrompt, MITSU_SUBAGENTS } from "../mitsu/subagents.js"
 
 const PROMPT_EXPLORE = `You are a file search specialist. You excel at thoroughly navigating and exploring codebases.
 
@@ -129,6 +130,22 @@ export const Plugin = define({
         item.system = PROMPT_SUMMARY
         item.permissions.push({ action: "*", resource: "*", effect: "deny" })
       })
+
+      for (const spec of MITSU_SUBAGENTS) {
+        editor.update(Agent.ID.make(spec.id), (item) => {
+          item.name = Agent.Name.make(spec.name)
+          item.description = spec.description
+          item.color = spec.color
+          item.mode = "all"
+          item.instructions = getSubagentPrompt(spec.id)
+          if (spec.id === "critic") {
+            item.permissions.push(
+              { action: "write", resource: "*", effect: "deny" },
+              { action: "edit", resource: "*", effect: "deny" },
+            )
+          }
+        })
+      }
     })
   }),
 })
