@@ -51,8 +51,8 @@ export function formatFindingSourceTag(source: FindingSource): string {
   if (source === "deps") return "[DEPS]"
   if (source === "docker") return "[DOCKER]"
   if (source === "probe") return "[PROBE]"
-  if (source === "asset") return "[ASSET]"
-  if (source === "web") return "[WEB]"
+  if (source === "asset") return "[OSINT]"
+  if (source === "web") return "[PENTEST]"
   if (source === "tool") return "[TOOL]"
   return "[AI]"
 }
@@ -310,8 +310,8 @@ export function exportSecurityReport(
 export const SECURITY_AUDIT_MD_FILENAME = "SECURITY_AUDIT.md"
 
 /**
- * Exports all current findings ([ASSET], [WEB], [LOCAL], [DEPS], [DOCKER], [PROBE], [TOOL], [AI])
- * and optional Audit State into `<workspaceRoot>/SECURITY_AUDIT.md` for `/audit-report`.
+ * Exports all current findings ([OSINT], [PENTEST], [LOCAL], [DEPS], [DOCKER], [PROBE], [TOOL], [AI])
+ * and optional Engagement State into `<workspaceRoot>/SECURITY_AUDIT.md` for `/audit-report`.
  */
 export function exportAuditReportMd(
   workspaceRoot: string,

@@ -17,7 +17,7 @@ import {
 import { AUTO_MODE_PHASES, getAutonomyMode, setAutonomyMode } from "../../src/mitsu/autonomy.js"
 import { listKnowledgeTopics, loadKnowledge } from "../../src/mitsu/knowledge.js"
 import { loadLocalLlmEndpoints, probeLocalLlmEndpoint } from "../../src/mitsu/local-llm.js"
-import { ffuf_parse, nmap_parse, nuclei_parse, risk_graph_suggest, sqlmap_parse } from "../../src/mitsu/parsers.js"
+import { attack_path_suggest, ffuf_parse, nmap_parse, nuclei_parse, sqlmap_parse } from "../../src/mitsu/parsers.js"
 import { buildSandboxDockerArgs, getSandboxConfig, runInDockerSandbox, setSandboxEnabled } from "../../src/mitsu/sandbox.js"
 import { getSubagentPrompt, MITSU_SUBAGENTS } from "../../src/mitsu/subagents.js"
 
@@ -119,7 +119,7 @@ describe("Block 3: Output Parsers & Risk Graph", () => {
     expect(sqlFindings[0]?.severity).toBe("CRITICAL")
 
     const state = loadAuditState("p1", auditsDir)
-    const suggestions = risk_graph_suggest(state, [...nucleiFindings, ...ffufFindings, ...sqlFindings])
+    const suggestions = attack_path_suggest(state, [...nucleiFindings, ...ffufFindings, ...sqlFindings])
     expect(suggestions.length).toBeGreaterThan(0)
     expect(suggestions[0]?.severity).toBe("CRITICAL")
   })
@@ -139,7 +139,7 @@ describe("Block 3: Knowledge Packs, Subagents, /mode, /sandbox, Local LLM", () =
   })
 
   test("registers 4 specialized subagents with lazy prompts", () => {
-    expect(MITSU_SUBAGENTS.map((s) => s.id)).toEqual(["repro-builder", "verifier", "hardening", "critic"])
+    expect(MITSU_SUBAGENTS.map((s) => s.id)).toEqual(["exploit-dev", "exploiter", "opsec", "critic"])
     for (const spec of MITSU_SUBAGENTS) {
       const prompt = getSubagentPrompt(spec.id)
       expect(prompt.length).toBeGreaterThan(60)

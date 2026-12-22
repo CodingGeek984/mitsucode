@@ -328,7 +328,7 @@ export async function runAuditWeb(
       target: rawUrl,
       findings: [],
       summary: getOpenSummary([]),
-      message: "Usage: /audit-web <url> — allowed only for localhost or targets explicitly added via `/scope add`.",
+      message: "Usage: /pentest <url> — allowed only for localhost or targets explicitly added via `/scope add`.",
     }
   }
 
@@ -384,7 +384,7 @@ export async function runAuditWeb(
       target: targetUrl.toString(),
       findings: [],
       summary: getOpenSummary([]),
-      message: `[WEB] Could not reach ${targetUrl.toString()} (timeout ${timeoutMs}ms or connection refused).`,
+      message: `[PENTEST] Could not reach ${targetUrl.toString()} (timeout ${timeoutMs}ms or connection refused).`,
     }
   }
 
@@ -680,8 +680,8 @@ export async function runAuditWeb(
   const summary = getOpenSummary(merged.findings)
   const message =
     findings.length === 0
-      ? `[WEB] ${originLabel} passed all non-destructive web/API checks (0 findings).`
-      : `[WEB] ${originLabel}: ${findings.length} finding(s) saved to ctrl+f (CRIT:${summary.critical} HIGH:${summary.high} MED:${summary.medium} LOW:${summary.low}).`
+      ? `[PENTEST] ${originLabel} passed all web/API pentest checks (0 findings).`
+      : `[PENTEST] ${originLabel}: ${findings.length} finding(s) saved to ctrl+f (CRIT:${summary.critical} HIGH:${summary.high} MED:${summary.medium} LOW:${summary.low}).`
 
   return {
     ok: true,

@@ -1411,9 +1411,9 @@ function App() {
       },
       {
         name: "mitsu.osint",
-        title: "Passive asset inventory (DNS/RDAP/TLS/CT/HTTP/profiles) — 0 tokens (/osint <target>)",
+        title: "OSINT & Recon — passive asset inventory (DNS/RDAP/TLS/CT/HTTP/profiles) — 0 tokens (/osint <target>)",
         slash: { name: "osint", arguments: true as const },
-        category: "Security",
+        category: "Pentest & OPSEC",
         run: (input?: string) => {
           const dir = location.ref?.directory ?? data.location.default()?.directory ?? process.cwd()
           const target = (input ?? "").trim()
@@ -1421,17 +1421,17 @@ function App() {
             toast.show({
               variant: "warning",
               title: "Usage: /osint <domain|url|ip|@username>",
-              message: "Passive 0-token asset inventory.",
+              message: "Passive 0-token OSINT & Recon inventory.",
             })
             return
           }
-          toast.show({ variant: "info", title: "Running /osint...", message: `Passive inventory for ${target} [0 tokens]` })
+          toast.show({ variant: "info", title: "Running /osint...", message: `OSINT & Recon for ${target} [0 tokens]` })
           void import("@mitsucode/core/mitsu/osint")
             .then((mod) => mod.runPassiveOsint(dir, target))
             .then((report) => {
               toast.show({
                 variant: report.findings.length > 0 ? "warning" : "success",
-                title: "Passive Asset Inventory [0 tokens]",
+                title: "OSINT & Recon [0 tokens]",
                 message: report.message,
                 duration: 9000,
               })
@@ -1450,18 +1450,18 @@ function App() {
         },
       },
       {
-        name: "mitsu.audit-web",
-        title: "Non-destructive Web/API config audit — 0 tokens (/audit-web <url>)",
-        slash: { name: "audit-web", arguments: true as const },
-        category: "Security",
+        name: "mitsu.pentest",
+        title: "Web/API Pentest — headers, CORS, methods, GraphQL, exposed paths, redirects — 0 tokens (/pentest <url>)",
+        slash: { name: "pentest", arguments: true as const },
+        category: "Pentest & OPSEC",
         run: (input?: string) => {
           const dir = location.ref?.directory ?? data.location.default()?.directory ?? process.cwd()
           const target = (input ?? "").trim()
           if (!target) {
             toast.show({
               variant: "warning",
-              title: "Usage: /audit-web <url>",
-              message: "Audits localhost or targets added via `/scope add <target>`.",
+              title: "Usage: /pentest <url>",
+              message: "Runs authorized web/API pentest on localhost or targets added via `/scope add <target>`.",
             })
             return
           }
@@ -1470,7 +1470,7 @@ function App() {
             .then((report) => {
               toast.show({
                 variant: report.blocked || !report.ok ? "error" : report.findings.length > 0 ? "warning" : "success",
-                title: report.blocked ? "Blocked by GUARD/Scope" : "Web/API Audit [0 tokens]",
+                title: report.blocked ? "Blocked by GUARD/Scope" : "Web/API Pentest [0 tokens]",
                 message: report.message,
                 duration: 9000,
               })
@@ -1482,7 +1482,7 @@ function App() {
             .catch((error) => {
               toast.show({
                 variant: "error",
-                title: "Web audit failed",
+                title: "Pentest failed",
                 message: error instanceof Error ? error.message : String(error),
               })
             })
@@ -1490,9 +1490,9 @@ function App() {
       },
       {
         name: "mitsu.jwt",
-        title: "Inspect JWT header/payload/alg/exp — 0 tokens (/jwt <token>)",
+        title: "JWT Security Inspector — decode header/payload, alg/exp & sensitive claims (/jwt <token>)",
         slash: { name: "jwt", arguments: true as const },
-        category: "Security",
+        category: "Pentest & OPSEC",
         run: (input?: string) => {
           const dir = location.ref?.directory ?? data.location.default()?.directory ?? process.cwd()
           const token = (input ?? "").trim()
@@ -1513,9 +1513,9 @@ function App() {
       },
       {
         name: "mitsu.tools",
-        title: "System diagnostic CLI utilities status (/tools)",
+        title: "Pentest & OSINT CLI Tools availability in $PATH (/tools)",
         slash: { name: "tools" },
-        category: "Security",
+        category: "Pentest & OPSEC",
         run: () => {
           void import("@mitsucode/core/mitsu/tools-bridge").then((mod) => {
             const status = mod.formatToolsStatus(mod.detectDiagnosticTools())
@@ -1858,9 +1858,9 @@ function App() {
       },
       {
         name: "mitsu.audit-report",
-        title: "Export all findings ([ASSET]/[WEB]/[LOCAL]/[DEPS]/[DOCKER]/[TOOL]/[AI]) + Audit State to SECURITY_AUDIT.md (/audit-report)",
+        title: "Export all findings ([OSINT]/[PENTEST]/[LOCAL]/[DEPS]/[DOCKER]/[PROBE]/[TOOL]/[AI]) + Engagement State to SECURITY_AUDIT.md (/audit-report)",
         slash: { name: "audit-report" },
-        category: "Security",
+        category: "Pentest & OPSEC",
         run: () => {
           const dir = location.ref?.directory ?? data.location.default()?.directory ?? process.cwd()
           void import("@mitsucode/core/mitsu/audit-state")
@@ -1894,9 +1894,9 @@ function App() {
       },
       {
         name: "mitsu.status",
-        title: "Show Audit State overview, autonomy mode, and sandbox status (/status)",
+        title: "Show Engagement State overview, autonomy mode & sandbox status (/status)",
         slash: { name: "status" },
-        category: "Audit Workflow",
+        category: "Pentest & OPSEC",
         run: () => {
           const dir = location.ref?.directory ?? data.location.default()?.directory ?? process.cwd()
           void Promise.all([
@@ -1909,7 +1909,7 @@ function App() {
             const sb = sandboxMod.getSandboxConfig(dir)
             toast.show({
               variant: "info",
-              title: `Audit Status (${state.name})`,
+              title: `Engagement Status (${state.name})`,
               message: `${auditMod.formatAuditSummaryToast(state)} · Mode: ${mode.toUpperCase()} · Sandbox: ${sb.enabled ? "ON" : "OFF"}`,
               duration: 9000,
             })
@@ -1918,59 +1918,59 @@ function App() {
       },
       {
         name: "mitsu.hosts",
-        title: "List tracked hosts & open ports in Audit State (/hosts)",
+        title: "List discovered hosts & open ports in Engagement State (/hosts)",
         slash: { name: "hosts" },
-        category: "Audit Workflow",
+        category: "Pentest & OPSEC",
         run: () => {
           void import("@mitsucode/core/mitsu/audit-state").then((mod) => {
             const state = mod.loadAuditState()
             const msg =
               state.hosts.length === 0
-                ? "No hosts recorded yet. Run /osint, /tools, or import nmap output."
+                ? "No hosts recorded yet. Run /osint, /tools, or parse nmap output."
                 : state.hosts
                     .map((h) => `${h.host}${h.ports.length ? ` [${h.ports.map((p) => p.port).join(",")}]` : ""}`)
                     .join(" · ")
-            toast.show({ variant: "info", title: `Audit Hosts (${state.hosts.length})`, message: msg, duration: 9000 })
+            toast.show({ variant: "info", title: `Engagement Hosts (${state.hosts.length})`, message: msg, duration: 9000 })
           })
         },
       },
       {
         name: "mitsu.vulns",
-        title: "List tracked vulnerabilities in Audit State (/vulns)",
+        title: "List tracked vulnerabilities in Engagement State (/vulns)",
         slash: { name: "vulns" },
-        category: "Audit Workflow",
+        category: "Pentest & OPSEC",
         run: () => {
           void import("@mitsucode/core/mitsu/audit-state").then((mod) => {
             const state = mod.loadAuditState()
             const msg =
               state.vulns.length === 0
-                ? "No vulnerabilities recorded in Audit State."
+                ? "No vulnerabilities recorded in Engagement State."
                 : state.vulns.map((v) => `[${v.severity}/${v.status}] ${v.title} (${v.host})`).slice(0, 6).join(" · ")
-            toast.show({ variant: state.vulns.length ? "warning" : "success", title: `Audit Vulns (${state.vulns.length})`, message: msg, duration: 9000 })
+            toast.show({ variant: state.vulns.length ? "warning" : "success", title: `Engagement Vulns (${state.vulns.length})`, message: msg, duration: 9000 })
           })
         },
       },
       {
         name: "mitsu.creds",
-        title: "List leaked project secrets/keys tracked in Audit State (/creds)",
+        title: "List exposed secrets/keys tracked in Engagement State (/creds)",
         slash: { name: "creds" },
-        category: "Audit Workflow",
+        category: "Pentest & OPSEC",
         run: () => {
           void import("@mitsucode/core/mitsu/audit-state").then((mod) => {
             const state = mod.loadAuditState()
             const msg =
               state.creds.length === 0
-                ? "No leaked project secrets/keys recorded."
+                ? "No exposed project secrets/keys recorded."
                 : state.creds.map((c) => `[${c.type}/${c.status}] ${c.source}: ${c.maskedValue}`).slice(0, 6).join(" · ")
             toast.show({ variant: state.creds.length ? "warning" : "success", title: `Tracked Secret Leaks (${state.creds.length})`, message: msg, duration: 9000 })
           })
         },
       },
       {
-        name: "mitsu.audit",
-        title: "Manage persistent audit workspaces (/audit [new|use|list|export])",
-        slash: { name: "audit", arguments: true as const },
-        category: "Audit Workflow",
+        name: "mitsu.engagement",
+        title: "Manage pentest engagements & persistent Engagement State (/engagement [new|use|list|export])",
+        slash: { name: "engagement", arguments: true as const },
+        category: "Pentest & OPSEC",
         run: (input?: string) => {
           const dir = location.ref?.directory ?? data.location.default()?.directory ?? process.cwd()
           const [sub = "list", ...rest] = (input ?? "").trim().split(/\s+/)
@@ -1979,26 +1979,26 @@ function App() {
           void import("@mitsucode/core/mitsu/audit-state").then((mod) => {
             if (cmd === "new" && name) {
               const s = mod.createAudit(name)
-              toast.show({ variant: "success", title: "Audit Created", message: mod.formatAuditSummaryToast(s) })
+              toast.show({ variant: "success", title: "Engagement Created", message: mod.formatAuditSummaryToast(s) })
               return
             }
             if (cmd === "use" && name) {
               const s = mod.useAudit(name)
-              toast.show({ variant: "success", title: "Active Audit Switched", message: mod.formatAuditSummaryToast(s) })
+              toast.show({ variant: "success", title: "Active Engagement Switched", message: mod.formatAuditSummaryToast(s) })
               return
             }
             if (cmd === "export") {
               const s = mod.loadAuditState()
               const exported = exportAuditReportMd(dir, new Date(), mod.formatAuditStateMarkdown(s))
-              toast.show({ variant: "success", title: "Audit Exported", message: exported.summary, duration: 9000 })
+              toast.show({ variant: "success", title: "Engagement Exported", message: exported.summary, duration: 9000 })
               return
             }
             const list = mod.listAudits()
             const active = mod.getActiveAuditName()
             toast.show({
               variant: "info",
-              title: `Audits (active: ${active})`,
-              message: list.length ? list.join(", ") : "No saved audits yet. Use /audit new <name>.",
+              title: `Engagements (active: ${active})`,
+              message: list.length ? list.join(", ") : "No saved engagements yet. Use /engagement new <name>.",
               duration: 8000,
             })
           })
@@ -2006,9 +2006,9 @@ function App() {
       },
       {
         name: "mitsu.mode",
-        title: "Switch autonomy mode (/mode [guided|auto|free])",
+        title: "Switch engagement autonomy mode (/mode [guided|auto|free])",
         slash: { name: "mode", arguments: true as const },
-        category: "Audit Workflow",
+        category: "Pentest & OPSEC",
         run: (input?: string) => {
           const dir = location.ref?.directory ?? data.location.default()?.directory ?? process.cwd()
           const arg = (input ?? "").trim().toLowerCase()
@@ -2035,9 +2035,9 @@ function App() {
       },
       {
         name: "mitsu.sandbox",
-        title: "Docker isolated execution sandbox (/sandbox [on|off|status])",
+        title: "Docker OPSEC execution sandbox (/sandbox [on|off|status])",
         slash: { name: "sandbox", arguments: true as const },
-        category: "Audit Workflow",
+        category: "Pentest & OPSEC",
         run: (input?: string) => {
           const dir = location.ref?.directory ?? data.location.default()?.directory ?? process.cwd()
           const arg = (input ?? "").trim().toLowerCase()

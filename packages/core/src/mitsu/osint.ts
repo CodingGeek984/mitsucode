@@ -533,8 +533,8 @@ export async function runPassiveOsint(
       summary: getOpenSummary([]),
       message:
         found.length > 0
-          ? `[ASSET] @${normalized}: found ${found.length}/${profiles.length} public dev profiles (${found.map((p) => p.platform).join(", ")}).`
-          : `[ASSET] @${normalized}: 0/${profiles.length} public dev profiles matched.`,
+          ? `[OSINT] @${normalized}: found ${found.length}/${profiles.length} public dev profiles (${found.map((p) => p.platform).join(", ")}).`
+          : `[OSINT] @${normalized}: 0/${profiles.length} public dev profiles matched.`,
     }
   }
 
@@ -552,7 +552,7 @@ export async function runPassiveOsint(
       rdap,
       findings: [],
       summary: getOpenSummary([]),
-      message: `[ASSET] IP ${normalized} · PTR: ${ptr.join(", ") || "none"} · Org: ${rdap.organization ?? "unknown"} · Country: ${rdap.country ?? "unknown"} · Handle: ${rdap.handle ?? "n/a"}`,
+      message: `[OSINT] IP ${normalized} · PTR: ${ptr.join(", ") || "none"} · Org: ${rdap.organization ?? "unknown"} · Country: ${rdap.country ?? "unknown"} · Handle: ${rdap.handle ?? "n/a"}`,
     }
   }
 
@@ -680,7 +680,7 @@ export async function runPassiveOsint(
   const merged = mergeScanResults(workspaceRoot, [normalized], findings, "asset")
   const summary = getOpenSummary(merged.findings)
   const parts = [
-    `[ASSET] ${normalized}`,
+    `[OSINT] ${normalized}`,
     `A:${dnsInfo.a.length} MX:${dnsInfo.mx.length} Subdomains:${subdomains.length}`,
     tlsInfo.ok ? `TLS:${tlsInfo.protocol ?? "ok"} (${tlsInfo.daysRemaining ?? "?"}d)` : "TLS:n/a",
     http?.server ? `Server:${http.server}` : undefined,

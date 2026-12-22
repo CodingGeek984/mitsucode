@@ -62,6 +62,8 @@ export interface AuditState {
   sessions: AuditSessionNote[]
 }
 
+export type EngagementState = AuditState
+
 export function resolveAuditsDir(overrideDir?: string): string {
   if (overrideDir) return path.resolve(overrideDir)
   const envDir = process.env.MITSUCODE_AUDITS_DIR?.trim()
@@ -320,7 +322,7 @@ export function addAuditSessionNote(
 
 export function formatAuditStateMarkdown(state: AuditState): string {
   const lines: string[] = [
-    `## Stateful Audit Workspace: \`${state.name}\``,
+    `## Engagement State: \`${state.name}\``,
     "",
     `- **Hosts**: ${state.hosts.length}`,
     `- **Vulnerabilities**: ${state.vulns.length} (confirmed: ${state.vulns.filter((v) => v.status === "confirmed").length}, suspected: ${state.vulns.filter((v) => v.status === "suspected").length}, resolved: ${state.vulns.filter((v) => v.status === "resolved").length})`,
@@ -337,7 +339,7 @@ export function formatAuditStateMarkdown(state: AuditState): string {
     lines.push("")
   }
   if (state.vulns.length > 0) {
-    lines.push("### Tracked Audit Vulnerabilities", "")
+    lines.push("### Tracked Engagement Vulnerabilities", "")
     for (const v of state.vulns) {
       lines.push(`- **[${v.severity}]** \`${v.status.toUpperCase()}\` — ${v.title} (\`${v.host}\`${v.service ? ` / ${v.service}` : ""})`)
     }
@@ -349,5 +351,5 @@ export function formatAuditStateMarkdown(state: AuditState): string {
 export function formatAuditSummaryToast(state: AuditState): string {
   const confirmed = state.vulns.filter((v) => v.status === "confirmed").length
   const suspected = state.vulns.filter((v) => v.status === "suspected").length
-  return `Audit "${state.name}" · Hosts: ${state.hosts.length} · Vulns: ${state.vulns.length} (${confirmed} confirmed, ${suspected} suspected) · Secrets: ${state.creds.length} · Notes: ${state.sessions.length}`
+  return `Engagement "${state.name}" · Hosts: ${state.hosts.length} · Vulns: ${state.vulns.length} (${confirmed} confirmed, ${suspected} suspected) · Secrets: ${state.creds.length} · Notes: ${state.sessions.length}`
 }

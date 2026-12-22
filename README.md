@@ -1,6 +1,6 @@
 # MitsuCode v1.0.0
 
-**MitsuCode `1.0.0`** is a high-velocity terminal AI engineering agent with a Hyper-Dev Engine, built-in Infrastructure & AppSec Audit Suite, stateful audit workflow, specialized subagents, local LLM support, Docker sandboxing, and seamless multi-provider fallback.
+**MitsuCode `1.0.0`** is a unified terminal CLI/TUI for **vibe-coding (`Vibe-Build`)**, **OSINT & Recon (`/osint`)**, **authorized web/API pentesting (`/pentest`)**, **PoC exploit development (`exploit-dev`, `exploiter`)**, and **OPSEC / hardening (`opsec`, `/sandbox`)**, backed by local LLMs (Ollama/vLLM/LM Studio) and seamless multi-provider fallback.
 
 ---
 
@@ -48,20 +48,24 @@ Initialize a compact project passport (`MITSU.md`) so MitsuCode understands your
 - **Batch Edits & Sprint Mode (`/sprint <task>`)**: Uses `multi_edit` + parallel reads (`Promise.all`), ultra-concise execution, instant post-turn `/scan` on changed files, and automatic `/verify`.
 - **Speed Telemetry**: Compact turn footer metrics (`TTFT 0.8s · 4.2s · 38 tok/s`).
 
-### Infrastructure & AppSec Audit Suite (`/scope`, `/osint`, `/audit-web`, `/jwt`, `/tools`, `/audit-report`)
-- **Authorized Scope Manager (`/scope add|remove|list|clear`)**: Active checks are strictly limited to `localhost`/`127.0.0.1`/`::1` and targets explicitly added via `/scope add <domain|ip|cidr|url>`, enforced by `GUARD`.
-- **Passive Asset Inventory (`/osint <domain|url|ip|@username>`, 0 tokens)**: DNS (`A`, `AAAA`, `MX`, `NS`, `TXT` SPF/DMARC/DKIM, `CNAME`, `CAA`), RDAP, TLS inspection, Certificate Transparency (`crt.sh`), HTTP/JS bundle fingerprinting, IP PTR/RDAP, and public dev profile checks — saved to `ctrl+f` with `[ASSET]`.
-- **Non-Destructive Web/API Audit (`/audit-web <url>`, 0 tokens)**: Security headers, CORS, cookie flags, HTTP methods (`OPTIONS`, `TRACE`, `PUT`, `DELETE`), exposed service endpoints (`/.env`, `/.git/HEAD`, `/graphql` introspection, Swagger/OpenAPI, `/actuator`, `/metrics`), open redirect checks, and `X-Forwarded-Host` checks — every finding includes a reproducible one-line `curl` command (`[WEB]`).
-- **JWT Inspector (`/jwt <token>`, 0 tokens)**: Decodes header/payload locally, checks `alg`, `exp`, and sensitive payload claims.
-- **Diagnostic CLI Tool Bridge (`/tools`)**: Detects `dig`, `whois`, `openssl`, `curl`, `nmap`, `nuclei`, `ffuf`, `subfinder`, `httpx`, `sherlock` in `$PATH` with `/scope` + `GUARD`-gated safe wrappers (`[TOOL]`).
-- **Unified Audit Report (`/audit-report`)**: Aggregates `[ASSET]`, `[WEB]`, `[LOCAL]`, `[DEPS]`, `[DOCKER]`, `[PROBE]`, `[TOOL]`, `[AI]`, and active `Audit State` into `SECURITY_AUDIT.md` with risk score and prioritized remediation plan.
+### Pentest, OSINT & Recon Suite (`/scope`, `/osint`, `/pentest`, `/jwt`, `/tools`, `/audit-report`)
+- **Authorized Target Scope (`/scope add|remove|list|clear`)**: Active checks are strictly limited to `localhost`/`127.0.0.1`/`::1` and targets explicitly added via `/scope add <domain|ip|cidr|url>`, enforced by `GUARD`.
+- **OSINT & Recon (`/osint <domain|url|ip|@username>`, 0 tokens)**: Passive DNS (`A`, `AAAA`, `MX`, `NS`, `TXT` SPF/DMARC/DKIM, `CNAME`, `CAA`), RDAP, TLS inspection, Certificate Transparency (`crt.sh`), HTTP/JS bundle fingerprinting, IP PTR/RDAP, and public dev profile checks — saved to `ctrl+f` with `[OSINT]`.
+- **Web/API Pentest (`/pentest <url>`, 0 tokens)**: Security headers, CORS, cookie flags, HTTP methods (`OPTIONS`, `TRACE`, `PUT`, `DELETE`), exposed service endpoints (`/.env`, `/.git/HEAD`, `/graphql` introspection, Swagger/OpenAPI, `/actuator`, `/metrics`), open redirect checks, and `X-Forwarded-Host` checks — every finding includes a reproducible one-line `curl` command (`[PENTEST]`).
+- **JWT Security Inspector (`/jwt <token>`, 0 tokens)**: Decodes header/payload locally, checks `alg`, `exp`, and sensitive payload claims.
+- **Pentest & OSINT CLI Tool Bridge (`/tools`)**: Detects `dig`, `whois`, `openssl`, `curl`, `nmap`, `nuclei`, `ffuf`, `subfinder`, `httpx`, `sherlock` in `$PATH` with `/scope` + `GUARD`-gated wrappers (`[TOOL]`).
+- **Unified Audit Report (`/audit-report`)**: Aggregates `[OSINT]`, `[PENTEST]`, `[LOCAL]`, `[DEPS]`, `[DOCKER]`, `[PROBE]`, `[TOOL]`, `[AI]`, and active `Engagement State` into `SECURITY_AUDIT.md` with risk score and prioritized remediation plan.
 
-### Stateful Audit Workflow, Subagents, Knowledge Packs & Docker Sandbox
-- **Persistent Audit State (`~/.local/share/mitsucode/audits/<name>.json`)**: Tracks `hosts`, `vulns` (`suspected` → `confirmed` → `resolved`), masked leaked project `creds`, and `sessions` via `/status`, `/hosts`, `/vulns`, `/creds`, and `/audit [new|use|list|export]`.
-- **4 Specialized Subagents (`shift+tab` / `ctrl+p`)**: `repro-builder`, `verifier`, `hardening`, and `critic`.
-- **Zero-Token Output Parsers & Risk Graph**: `nmap_parse`, `nuclei_parse`, `ffuf_parse`, `sqlmap_parse`, and `risk_graph_suggest`.
+### Engagement State, Specialized Subagents, Knowledge Packs & OPSEC Sandbox
+- **Persistent Engagement State (`~/.local/share/mitsucode/audits/<name>.json`)**: Tracks `hosts`, `vulns` (`suspected` → `confirmed` → `resolved`), masked leaked project `creds`, and `sessions` via `/status`, `/hosts`, `/vulns`, `/creds`, and `/engagement [new|use|list|export]`.
+- **4 Specialized Subagents (`shift+tab` / `ctrl+p`)**:
+  - **`exploit-dev`** — PoC exploit/test development, test payloads/simulators, curl reproductions, and YARA/Sigma rules for authorized testing.
+  - **`exploiter`** — Step-by-step PoC verification strictly within `/scope` or `localhost`, updating `Engagement State`.
+  - **`opsec`** — Audits configs, permissions, secret leaks, isolation, and Linux/Docker/K8s OPSEC & hardening.
+  - **`critic`** — Independent findings verifier filtering false positives before `ctrl+f` and `/audit-report`.
+- **Zero-Token Output Parsers & Attack Path Analyzer**: `nmap_parse`, `nuclei_parse`, `ffuf_parse`, `sqlmap_parse`, and `attack_path_suggest`.
 - **Lazy Knowledge Packs (`assets/knowledge/`, `load_knowledge(topic)`)**: Web/API Security, Secure Coding & Verification Tests, Detection Engineering (YARA/Sigma), Linux/Docker Hardening, and Network Diagnostics.
-- **Autonomy Modes (`/mode guided|auto|free`)**, **Local LLMs (Ollama / vLLM / LM Studio)**, **Docker Sandbox (`/sandbox on|off|status`)**, and **Self-Diagnostics (`mitsucode doctor` / `/doctor`)**.
+- **Autonomy Modes (`/mode guided|auto|free`)**, **Local LLMs (Ollama / vLLM / LM Studio)**, **Docker OPSEC Sandbox (`/sandbox on|off|status`)**, and **Self-Diagnostics (`mitsucode doctor` / `/doctor`)**.
 
 ### Zero-Token Pro Security Suite (`/scan`, `/deps`, `/probe`, `/audit-report`, `ctrl+f`)
 MitsuCode ships with an instant local security stack that runs at **0 LLM tokens** (respecting `.gitignore`, skipping `node_modules`, `.git`, `dist`, binaries, and oversized files) and consolidates every finding into the interactive `ctrl+f` panel with one-key AI hardening (`Enter` / `h`):

@@ -218,8 +218,8 @@ describe("Block 2: JWT Inspector & /audit-web against local mock HTTP server", (
       // Generate unified SECURITY_AUDIT.md
       const exported = exportAuditReportMd(dir)
       const md = fs.readFileSync(exported.filePath, "utf8")
-      expect(md).toContain("[WEB]")
-      expect(md).toContain("[ASSET]")
+      expect(md).toContain("[PENTEST]")
+      expect(md).toContain("[OSINT]")
       expect(md).toContain("[TOOL]")
       expect(md).toContain("Risk Score")
       expect(md).toContain("Manual Verification")

@@ -322,10 +322,10 @@ const SEV_WEIGHT: Record<FindingSeverity, number> = {
 }
 
 /**
- * Deterministic local risk-graph analyzer: prioritizes verification and remediation steps
- * based on Audit State hosts/ports/vulns and open findings.
+ * Deterministic local attack-path analyzer: prioritizes verification and remediation steps
+ * based on Engagement State hosts/ports/vulns and open findings.
  */
-export function risk_graph_suggest(state: AuditState, openFindings: readonly Finding[] = []): RiskSuggestion[] {
+export function attack_path_suggest(state: AuditState, openFindings: readonly Finding[] = []): RiskSuggestion[] {
   const suggestions: RiskSuggestion[] = []
 
   for (const v of state.vulns) {
@@ -337,8 +337,8 @@ export function risk_graph_suggest(state: AuditState, openFindings: readonly Fin
       title: `${v.title} [${v.status}]`,
       nextStep:
         v.status === "suspected"
-          ? "Run `verifier` subagent in /scope to confirm or dismiss, then review with `critic`."
-          : "Generate regression test with `repro-builder`, patch root cause, and re-verify.",
+          ? "Run `exploiter` subagent in /scope to verify PoC or dismiss, then review with `critic`."
+          : "Develop regression/PoC test with `exploit-dev`, patch root cause, and re-verify.",
     })
   }
 
@@ -360,7 +360,7 @@ export function risk_graph_suggest(state: AuditState, openFindings: readonly Fin
           severity: "MEDIUM",
           target: `${h.host}:${p.port}`,
           title: `Exposed HTTP/API surface on ${h.host}:${p.port}`,
-          nextStep: `Run /audit-web against http${p.port === 443 || p.port === 8443 ? "s" : ""}://${h.host}:${p.port} (once in /scope).`,
+          nextStep: `Run /pentest against http${p.port === 443 || p.port === 8443 ? "s" : ""}://${h.host}:${p.port} (once in /scope).`,
         })
       }
     }
@@ -381,3 +381,6 @@ export function risk_graph_suggest(state: AuditState, openFindings: readonly Fin
 
   return suggestions.sort((a, b) => b.priority - a.priority).slice(0, 15)
 }
+
+/** @deprecated Use `attack_path_suggest`. Kept as silent alias for backward compatibility. */
+export const risk_graph_suggest = attack_path_suggest
