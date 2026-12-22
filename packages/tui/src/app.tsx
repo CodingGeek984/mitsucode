@@ -115,7 +115,6 @@ import { clearFixedFindings } from "@mitsucode/core/mitsu/findings-store"
 import { formatContextReport } from "@mitsucode/core/mitsu/context-radar"
 import { createManualCheckpoint } from "@mitsucode/core/mitsu/checkpoints"
 import { exportAuditReportMd, exportSecurityReport } from "@mitsucode/core/mitsu/report"
-import { runDepsAndDockerAudit } from "@mitsucode/core/mitsu/deps-docker"
 import { runLocalProbe } from "@mitsucode/core/mitsu/probe"
 import { installPreCommitHook } from "@mitsucode/core/mitsu/precommit-hook"
 import {
@@ -1749,6 +1748,34 @@ function App() {
         },
       },
       {
+        name: "mitsu.doctor",
+        title: "Run MitsuCode v1.0.0 self-diagnostics (/doctor)",
+        slash: { name: "doctor" },
+        category: "System",
+        run: () => {
+          const dir = location.ref?.directory ?? data.location.default()?.directory ?? process.cwd()
+          toast.show({ variant: "info", title: "Running /doctor...", message: "Checking providers, fallback, tools, Docker & hooks." })
+          void import("@mitsucode/core/mitsu/doctor")
+            .then(async (mod) => {
+              const report = await mod.runDoctor(dir)
+              const summary = mod.formatDoctorToast(report)
+              toast.show({
+                variant: "success",
+                title: summary.title,
+                message: summary.message,
+                duration: 10000,
+              })
+            })
+            .catch((error) => {
+              toast.show({
+                variant: "error",
+                title: "Doctor failed",
+                message: error instanceof Error ? error.message : String(error),
+              })
+            })
+        },
+      },
+      {
         name: "mitsu.deps",
         title: "Dependency CVE (OSV.dev) & Docker security audit — 0 tokens (/deps)",
         slash: { name: "deps" },
@@ -1761,7 +1788,8 @@ function App() {
             message: "Checking manifests via OSV.dev (6s timeout, 1h cache) + local Docker rules [0 tokens].",
             duration: 4000,
           })
-          void runDepsAndDockerAudit(dir)
+          void import("@mitsucode/core/mitsu/deps-docker")
+            .then((mod) => mod.runDepsAndDockerAudit(dir))
             .then((report) => {
               toast.show({
                 variant: report.summary.total === 0 ? "success" : "warning",

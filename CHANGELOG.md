@@ -2,6 +2,14 @@
 
 Release notes for MitsuCode (including upstream base history), newest first.
 
+## [1.0.0] — 2026-12-23
+
+### Highlights
+- **Hyper-Dev Engine**: Local zero-token symbol indexer (`/map [refresh|stats]`) with `mtime` cache and `<= 1800` token context injection, batch editing tool (`multi_edit`), ultra-concise `/sprint` mode, and `TTFT` speed telemetry.
+- **Infrastructure & AppSec Audit Suite**: Target scope manager (`/scope add|remove|list|clear`) integrated with `GUARD`, passive asset inventory (`/osint`), non-destructive Web/API auditor (`/audit-web`) with reproducible `curl` commands, JWT inspector (`/jwt`), diagnostic CLI tool bridge (`/tools`), and unified `/audit-report` (`SECURITY_AUDIT.md`).
+- **Stateful Audit Workflow & Subagents**: Persistent JSON Audit State (`/status`, `/hosts`, `/vulns`, `/creds`, `/audit`), 4 specialized subagents (`repro-builder`, `verifier`, `hardening`, `critic`), zero-token tool output parsers (`nmap_parse`, `nuclei_parse`, `ffuf_parse`, `sqlmap_parse`) + `risk_graph_suggest`, lazy Knowledge Packs (`load_knowledge`), autonomy modes (`/mode guided|auto|free`), local OpenAI-compatible LLM support (Ollama/vLLM/LM Studio), and isolated Docker sandbox (`/sandbox`).
+- **Self-Diagnostics & Official `1.0.0` Release**: Added `mitsucode doctor` CLI and `/doctor` TUI command, lazy dynamic `import()` loading for heavy modules, unified `1.0.0` version across CLI/TUI/docs/installer, and release binary build.
+
 ## v2.5.1 — 2026-12-09
 
 ### Highlights

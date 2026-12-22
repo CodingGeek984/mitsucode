@@ -79,7 +79,7 @@ const Root = Spec.make(
       : "mitsucode",
   {
     description:
-      "MitsuCode CLI — turbo-dev AI agent (/verify, /pin, /review, /commit, .mitsu/commands/) & zero-token Pro AppSec suite (/scan, /deps, /probe, /audit-report)",
+      "MitsuCode v1.0.0 — Hyper-Dev AI agent (/map, /sprint, /verify, /pin, /review, /commit) & AppSec audit suite (/scope, /osint, /audit-web, /jwt, /tools, /scan, /deps, /probe, /sandbox, /doctor)",
     params: {
       ...ServerParams,
       ...PermissionParams,
@@ -635,6 +635,23 @@ const Root = Spec.make(
           Flag.withDescription(
             "Accept exposing the server to the internet when --remote enables remote access for the first time (required without an interactive terminal)",
           ),
+          Flag.withDefault(false),
+        ),
+      },
+    }),
+    Spec.make("doctor", {
+      description: "Run MitsuCode v1.0.0 self-diagnostics (version, providers latency, fallback, tools, Docker sandbox, pre-commit hook)",
+      params: {
+        directory: Argument.String("directory").pipe(
+          Argument.withDescription("Workspace directory to inspect (defaults to current working directory)"),
+          Argument.optional,
+        ),
+        offline: Flag.Boolean("offline").pipe(
+          Flag.withDescription("Skip live network latency probes"),
+          Flag.withDefault(false),
+        ),
+        json: Flag.Boolean("json").pipe(
+          Flag.withDescription("Output diagnostics report as JSON"),
           Flag.withDefault(false),
         ),
       },

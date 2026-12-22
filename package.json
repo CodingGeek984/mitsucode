@@ -1,8 +1,8 @@
 {
   "$schema": "https://json.schemastore.org/package.json",
   "name": "mitsucode",
-  "description": "MitsuCode — local terminal AI agent for rapid vibe-coding and built-in AppSec auditing",
-  "version": "2.5.1",
+  "description": "MitsuCode v1.0.0 — local terminal AI agent for Hyper-Dev coding and built-in AppSec auditing",
+  "version": "1.0.0",
   "private": true,
   "type": "module",
   "bin": {
@@ -12,8 +12,8 @@
   "scripts": {
     "dev": "bun run --cwd packages/cli src/index.ts",
     "install:local": "bash script/install-local.sh",
-    "build:release": "tsc -b packages/core/tsconfig.json && tsc -b packages/tui/tsconfig.json && bash scripts/install.sh --link-only",
-    "build:bin": "bun build packages/cli/src/index.ts --compile --outfile dist/mitsucode",
+    "build:release": "./node_modules/.bin/tsc -b packages/core/tsconfig.json && ./node_modules/.bin/tsc -b packages/tui/tsconfig.json && bash scripts/install.sh --link-only",
+    "build:bin": "bun build packages/cli/src/index.ts --compile --define OPENCODE_VERSION='\"1.0.0\"' --outfile dist/mitsucode",
     "dev:live": "sh -c 'OPENCODE_TUI_CHANNEL=dev OPENCODE_PASSWORD=\"$(opencode service get password)\" exec bun run dev \"$@\" --server \"$(opencode service status)\"' --",
     "dev:vite": "bun run --cwd packages/cli --conditions=browser dev/vite.ts",
     "dev:vite:live": "sh -c 'OPENCODE_TUI_CHANNEL=dev OPENCODE_PASSWORD=\"$(opencode service get password)\" exec bun run dev:vite \"$@\" --server \"$(opencode service status)\"' --",
