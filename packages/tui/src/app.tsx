@@ -2208,6 +2208,113 @@ function App() {
         },
       },
       {
+        name: "mitsu.live",
+        title: "Live dev-server watcher & auto-fix (/live [start [cmd]|stop|status|logs|fix])",
+        slash: { name: "live", arguments: true as const },
+        category: "Hyper-Dev",
+        run: (input?: string) => {
+          const dir = location.ref?.directory ?? data.location.default()?.directory ?? process.cwd()
+          const trimmed = (input ?? "").trim()
+          const [rawSub, ...rest] = trimmed.split(/\s+/)
+          const sub = (rawSub ?? "status").toLowerCase()
+          const arg = rest.join(" ").trim()
+          void import("@mitsucode/core/mitsu/live").then(async (mod) => {
+            const mgr = mod.getLiveServerManager(dir)
+            if (sub === "start") {
+              try {
+                const state = mgr.start({
+                  cwd: dir,
+                  command: arg || undefined,
+                  onError: (err, shouldAutoFix) => {
+                    toast.show({
+                      variant: "error",
+                      title: `LIVE: error (${err.language})`,
+                      message: err.summary.slice(0, 140),
+                      duration: 6000,
+                    })
+                    if (shouldAutoFix && promptRef.current) {
+                      void mod.buildLiveAutoFixPrompt(dir, err).then((fixPrompt) => {
+                        const composer = promptRef.current
+                        if (composer) {
+                          composer.set({ text: fixPrompt, files: [], agents: [], pasted: [] })
+                          composer.submit()
+                        }
+                      })
+                    }
+                  },
+                })
+                toast.show({
+                  variant: "success",
+                  title: mod.formatLiveStatusBadge(state) ?? "LIVE: running",
+                  message: `Started: ${state.command} (Auto-Fix: ${state.autoFix ? "ON" : "OFF"})`,
+                  duration: 5000,
+                })
+              } catch (err) {
+                toast.show({
+                  variant: "error",
+                  title: "LIVE start failed",
+                  message: err instanceof Error ? err.message : String(err),
+                })
+              }
+              return
+            }
+            if (sub === "stop") {
+              mgr.stop()
+              toast.show({
+                variant: "warning",
+                title: "LIVE: stopped",
+                message: "Dev server process group terminated cleanly.",
+              })
+              return
+            }
+            if (sub === "logs") {
+              const lines = mgr.getLogs(25)
+              toast.show({
+                variant: "info",
+                title: `LIVE Logs (${lines.length} lines)`,
+                message: lines.length > 0 ? lines.slice(-10).join("\n") : "No logs captured yet.",
+                duration: 8000,
+              })
+              return
+            }
+            if (sub === "autofix") {
+              const next = arg.toLowerCase() === "off" ? false : arg.toLowerCase() === "on" ? true : !mgr.getState().autoFix
+              mgr.setAutoFix(next)
+              toast.show({
+                variant: next ? "success" : "warning",
+                title: `LIVE Auto-Fix: ${next ? "ON" : "OFF"}`,
+                message: next ? "Runtime/build errors will trigger automatic /map-guided fixes (max 3/error)." : "Auto-Fix paused. Use /live fix manually.",
+              })
+              return
+            }
+            if (sub === "fix") {
+              const st = mgr.getState()
+              if (!st.lastError) {
+                toast.show({ variant: "info", title: "LIVE Fix", message: "No runtime or build errors recorded." })
+                return
+              }
+              const fixPrompt = await mod.buildLiveAutoFixPrompt(dir, st.lastError)
+              const composer = promptRef.current
+              if (composer) {
+                composer.set({ text: fixPrompt, files: [], agents: [], pasted: [] })
+                composer.submit()
+                toast.show({ variant: "info", title: "LIVE Fix Dispatched", message: st.lastError.summary.slice(0, 120) })
+              }
+              return
+            }
+            const st = mgr.getState()
+            const badge = mod.formatLiveStatusBadge(st) ?? "LIVE: stopped"
+            toast.show({
+              variant: st.status === "error" ? "error" : st.status === "running" ? "success" : "info",
+              title: badge,
+              message: st.command
+                ? `cmd: ${st.command} | Auto-Fix: ${st.autoFix ? "ON" : "OFF"} | fixes: ${st.fixAttempts}/${st.maxFixAttempts}`
+                : "Not running. Use /live start [cmd].",
+            })
+          })
+        },
+      },
+      {
         name: "mitsu.verify",
         title: "Run local project verification & auto-repair (/verify [on|off|status|<cmd>])",
         slash: { name: "verify", arguments: true as const },
