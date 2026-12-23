@@ -9,4 +9,10 @@ test("formats app metadata as a user agent", () => {
   expect(App.useragent(App.make({ name: "mitsucode", version: "local", channel: "local" }))).toBe(
     `opencode/latest/${App.UPSTREAM_OPENCODE_VERSION}/cli`,
   )
+  expect(App.useragent(App.make({ name: "cli", version: "1.0.0", channel: "local" }))).toBe(
+    `opencode/latest/${App.UPSTREAM_OPENCODE_VERSION}/cli`,
+  )
+  expect(App.useragent(App.make({ name: "mitsucode", version: "1.0.0", channel: "latest" }))).toBe(
+    `opencode/latest/${App.UPSTREAM_OPENCODE_VERSION}/cli`,
+  )
 })

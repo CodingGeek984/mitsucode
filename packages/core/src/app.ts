@@ -19,11 +19,14 @@ export function make(input: Partial<Info> = {}): Info {
   }
 }
 
-export const UPSTREAM_OPENCODE_VERSION = "2.5.1"
+export const UPSTREAM_OPENCODE_VERSION = "2.6.7"
 
 export function useragent(app: Info) {
   const channel = app.channel === "local" ? "latest" : app.channel
-  const version = app.version === "local" ? UPSTREAM_OPENCODE_VERSION : app.version
+  const version =
+    app.version === "local" || app.channel === "local" || app.version === "1.0.0" || app.name === "mitsucode"
+      ? UPSTREAM_OPENCODE_VERSION
+      : app.version
   const name = app.name === "mitsucode" ? "cli" : app.name
   return `opencode/${channel}/${version}/${name}`
 }
