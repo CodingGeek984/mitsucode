@@ -32,6 +32,11 @@ import { Cause, Context, Effect, Layer, Option, Result, Stream } from "effect"
 import { HttpClientRequest, HttpClientResponse } from "effect/http"
 import { makeLocationNode } from "@mitsucode/util/effect/app-node"
 import { App } from "../app.js"
+import {
+  isOpencodeGatewayUrl,
+  isOutdatedOpenCodeVersionError,
+  refreshUpstreamProtocolVersion,
+} from "../mitsu/upstream-protocol-version.js"
 import { Flag } from "../flag.js"
 import { Instructions } from "../instructions/index.js"
 import { Mime } from "../mime.js"
@@ -582,36 +587,63 @@ export const layer = Layer.effect(
       const hasHttpHooks =
         (yield* hooks.has("session", "http.request", model.ref.providerID)) ||
         (yield* hooks.has("session", "http.response", model.ref.providerID))
-      const http: StreamOptions["http"] = hasHttpHooks
-        ? (req, handler) =>
-            Effect.gen(function* () {
-              const request = yield* HttpClientRequest.toWeb(req)
-              const before = yield* hooks.trigger("session", "http.request", { ...scope, request, response: undefined })
-              const reply = (sent: HttpClientRequest.HttpClientRequest, response: Response) =>
-                hooks
-                  .trigger("session", "http.response", { ...scope, request: before.request, response })
-                  .pipe(Effect.map((after) => HttpClientResponse.fromWeb(sent, after.response)))
-              if (before.response) return yield* reply(HttpClientRequest.fromWeb(before.request), before.response)
-              // A hook that kept the request object cannot have replaced its body, so the original body is sent as is.
-              // Reading it back would hold a second full copy of the request, screenshots included, for the whole call.
-              const sent =
-                before.request === request
-                  ? HttpClientRequest.setBody(HttpClientRequest.fromWeb(request), req.body)
-                  : before.request.body
-                    ? HttpClientRequest.bodyUint8Array(
-                        HttpClientRequest.fromWeb(before.request),
-                        new Uint8Array(yield* Effect.promise(() => before.request.clone().arrayBuffer())),
-                        before.request.headers.get("content-type") ?? undefined,
-                      )
-                    : HttpClientRequest.fromWeb(before.request)
-              const res = yield* handler(sent)
-              const response = new Response(
-                [204, 205, 304].includes(res.status) ? null : yield* Stream.toReadableStreamEffect(res.stream),
-                { status: res.status, headers: res.headers },
-              )
-              return yield* reply(sent, response)
-            })
-        : undefined
+      const isOpencodeGateway =
+        model.ref.providerID === "opencode" ||
+        model.ref.providerID === "opencode-go" ||
+        isOpencodeGatewayUrl(modelHook.baseURL ?? baseURL)
+      type HttpHandler = Parameters<NonNullable<StreamOptions["http"]>>[1]
+      const withOutdatedVersionRetry = (
+        req: HttpClientRequest.HttpClientRequest,
+        handler: HttpHandler,
+      ): ReturnType<HttpHandler> =>
+        Effect.gen(function* () {
+          const res = yield* handler(req)
+          if (res.status < 400) return res
+          const body = yield* res.text.pipe(Effect.orElseSucceed(() => ""))
+          if (!isOutdatedOpenCodeVersionError(body)) {
+            return HttpClientResponse.fromWeb(req, new Response(body, { status: res.status, headers: res.headers }))
+          }
+          // Force 1 upstream version refresh (ignoring TTL) and retry the exact request once.
+          yield* Effect.promise(() => refreshUpstreamProtocolVersion({ force: true }))
+          const retried = HttpClientRequest.setHeader(req, "User-Agent", App.useragent(app))
+          return yield* handler(retried)
+        })
+      const http: StreamOptions["http"] =
+        hasHttpHooks || isOpencodeGateway
+          ? (req, handler) => {
+              const exec = isOpencodeGateway
+                ? (r: HttpClientRequest.HttpClientRequest) => withOutdatedVersionRetry(r, handler)
+                : handler
+              if (!hasHttpHooks) return exec(req)
+              return Effect.gen(function* () {
+                const request = yield* HttpClientRequest.toWeb(req)
+                const before = yield* hooks.trigger("session", "http.request", { ...scope, request, response: undefined })
+                const reply = (sent: HttpClientRequest.HttpClientRequest, response: Response) =>
+                  hooks
+                    .trigger("session", "http.response", { ...scope, request: before.request, response })
+                    .pipe(Effect.map((after) => HttpClientResponse.fromWeb(sent, after.response)))
+                if (before.response) return yield* reply(HttpClientRequest.fromWeb(before.request), before.response)
+                // A hook that kept the request object cannot have replaced its body, so the original body is sent as is.
+                // Reading it back would hold a second full copy of the request, screenshots included, for the whole call.
+                const sent =
+                  before.request === request
+                    ? HttpClientRequest.setBody(HttpClientRequest.fromWeb(request), req.body)
+                    : before.request.body
+                      ? HttpClientRequest.bodyUint8Array(
+                          HttpClientRequest.fromWeb(before.request),
+                          new Uint8Array(yield* Effect.promise(() => before.request.clone().arrayBuffer())),
+                          before.request.headers.get("content-type") ?? undefined,
+                        )
+                      : HttpClientRequest.fromWeb(before.request)
+                const res = yield* exec(sent)
+                const response = new Response(
+                  [204, 205, 304].includes(res.status) ? null : yield* Stream.toReadableStreamEffect(res.stream),
+                  { status: res.status, headers: res.headers },
+                )
+                return yield* reply(sent, response)
+              })
+            }
+          : undefined
       // HTTP hooks wrap every HTTP request, including the WebSocket fallback path. The route decides
       // which transport actually carries the request, so both hook families are always offered.
       const interceptor: SessionModelTransport.Interceptor | undefined =

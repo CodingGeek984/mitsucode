@@ -2,6 +2,10 @@ export * as App from "./app.js"
 
 import { Context, Layer } from "effect"
 import { makeGlobalNode } from "@mitsucode/util/effect/app-node"
+import {
+  DEFAULT_UPSTREAM_OPENCODE_VERSION,
+  getUpstreamProtocolVersion,
+} from "./mitsu/upstream-protocol-version.js"
 
 export interface Info {
   readonly name: string
@@ -19,13 +23,13 @@ export function make(input: Partial<Info> = {}): Info {
   }
 }
 
-export const UPSTREAM_OPENCODE_VERSION = "2.6.7"
+export const UPSTREAM_OPENCODE_VERSION = DEFAULT_UPSTREAM_OPENCODE_VERSION
 
 export function useragent(app: Info) {
   const channel = app.channel === "local" ? "latest" : app.channel
   const version =
     app.version === "local" || app.channel === "local" || app.version === "1.0.0" || app.name === "mitsucode"
-      ? UPSTREAM_OPENCODE_VERSION
+      ? getUpstreamProtocolVersion()
       : app.version
   const name = app.name === "mitsucode" ? "cli" : app.name
   return `opencode/${channel}/${version}/${name}`

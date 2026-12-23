@@ -4,6 +4,11 @@ import { resolveAuditsDir } from "./audit-state.js"
 import { getFallbackConfig, resolveFallbackConfigDir } from "./fallback.js"
 import { checkDockerStatus } from "./sandbox.js"
 import { detectDiagnosticTools, type ToolAvailability } from "./tools-bridge.js"
+import {
+  getUpstreamProtocolVersionInfo,
+  refreshUpstreamProtocolVersion,
+  type UpstreamProtocolVersionInfo,
+} from "./upstream-protocol-version.js"
 
 export const MITSUCODE_VERSION = "1.0.0"
 
@@ -18,6 +23,7 @@ export interface ProviderLatencyCheck {
 
 export interface DoctorReport {
   readonly version: string
+  readonly opencodeProtocol: UpstreamProtocolVersionInfo
   readonly coldStartMs: number
   readonly paths: {
     readonly configDir: string
@@ -106,6 +112,14 @@ export async function runDoctor(
       }))
     : await Promise.all(PROVIDER_ENDPOINTS.map((p) => probeEndpoint(p.name, p.url, fetchFn, timeoutMs)))
 
+  const opencodeProtocol = options?.skipNetwork
+    ? getUpstreamProtocolVersionInfo()
+    : await refreshUpstreamProtocolVersion({
+        force: false,
+        fetchImpl: fetchFn,
+        timeoutMs: Math.max(timeoutMs, 3_000),
+      })
+
   const fallbackCfg = getFallbackConfig()
   const tools = detectDiagnosticTools()
   const docker = checkDockerStatus()
@@ -124,6 +138,7 @@ export async function runDoctor(
 
   return {
     version: MITSUCODE_VERSION,
+    opencodeProtocol,
     coldStartMs: Math.max(1, Math.round(performance.now() - startMs)),
     paths: {
       configDir: resolveFallbackConfigDir(),
@@ -150,6 +165,7 @@ export function formatDoctorReport(report: DoctorReport): string {
     `MitsuCode Doctor — v${report.version}`,
     "========================================",
     `Version        : ${report.version}`,
+    `OpenCode protocol version: ${report.opencodeProtocol.version} (${report.opencodeProtocol.source})`,
     `Cold Start     : ${report.coldStartMs}ms`,
     `Config Dir     : ${report.paths.configDir}`,
     `Audits Dir     : ${report.paths.auditsDir}`,

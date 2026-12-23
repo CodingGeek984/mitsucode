@@ -12,6 +12,7 @@ import {
   HttpMethod,
 } from "effect/http"
 import { App } from "../../app.js"
+import { startUpstreamProtocolVersionSync } from "../../mitsu/upstream-protocol-version.js"
 import { Bus } from "../../bus.js"
 import { Config } from "../../config.js"
 import { ConfigIntegration } from "../../config/integration.js"
@@ -193,6 +194,9 @@ export const OpencodePlugin = define<
 >({
   id: "opencode.provider.opencode",
   effect: Effect.fn(function* (ctx) {
+    if (process.env.OPENCODE_DISABLE_PROTOCOL_SYNC !== "1" && process.env.NODE_ENV !== "test") {
+      startUpstreamProtocolVersionSync()
+    }
     const disableFree = ["1", "true"].includes(process.env.OPENCODE_DISABLE_FREE_MODELS?.toLowerCase() ?? "")
     const client = yield* HttpClient.HttpClient
     // Every request here goes to the Console, which reads the User-Agent to tell which OpenCode a member runs
