@@ -32,6 +32,7 @@ import { Cause, Context, Effect, Layer, Option, Result, Stream } from "effect"
 import { HttpClientRequest, HttpClientResponse } from "effect/http"
 import { makeLocationNode } from "@mitsucode/util/effect/app-node"
 import { App } from "../app.js"
+import { getLanguageSystemPromptBlock } from "../mitsu/i18n.js"
 import {
   isOpencodeGatewayUrl,
   isOutdatedOpenCodeVersionError,
@@ -514,10 +515,15 @@ export const layer = Layer.effect(
         }),
       )
       const fullCodeMode = flags !== undefined && (yield* flags.enabled("full_codemode"))
-      const system =
+      const baseSystem =
         fullCodeMode && Array.from(hooked.values()).some((t) => t.name === "execute")
           ? replaceCodeModeParallel(shaped.system)
           : shaped.system
+      const languageRule = kind === "primary" ? getLanguageSystemPromptBlock() : ""
+      const system =
+        languageRule && !baseSystem.some((part) => part.text.includes("[LANGUAGE_POLICY]"))
+          ? [...baseSystem, SystemPart.make(languageRule)]
+          : baseSystem
       const entries = Object.entries(shaped.options)
       const generation = Object.fromEntries(
         entries.filter(([k]) => Object.hasOwn(GenerationOptions.fields, k)),

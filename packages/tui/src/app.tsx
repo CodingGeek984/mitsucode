@@ -76,6 +76,7 @@ import { DialogPair } from "./component/dialog-pair"
 import { DialogHighlights } from "./component/dialog-highlights"
 import { claim } from "./util/highlights"
 import { DialogThemeList } from "./component/dialog-theme-list"
+import { DialogLanguageList } from "./component/dialog-language-list"
 import { DialogHelp } from "./ui/dialog-help"
 import { DialogConfirm } from "./ui/dialog-confirm"
 import { DialogAgent } from "./component/dialog-agent"
@@ -1238,6 +1239,57 @@ function App() {
           dialog.replace(() => <DialogThemeList />)
         },
         category: "System",
+      },
+      {
+        name: "mitsu.lang",
+        title: "Switch response & UI language (/lang [auto|<code>|list])",
+        slash: { name: "lang", aliases: ["language", "locale"], arguments: true as const },
+        category: "System",
+        run: (input?: string) => {
+          const arg = (input ?? "").trim()
+          if (!arg) {
+            dialog.replace(() => <DialogLanguageList />)
+            return
+          }
+          void import("@mitsucode/core/mitsu/i18n").then((mod) => {
+            const lower = arg.toLowerCase()
+            const active = mod.getActiveLanguage()
+            if (lower === "list" || lower === "ls" || lower === "status") {
+              toast.show({
+                variant: "info",
+                title: mod.tMitsu("lang.toast.list.title", active, {
+                  count: mod.ALL_OPENCODE_LOCALES.length,
+                  active,
+                }),
+                message: mod.formatLanguageList(),
+                duration: 10000,
+              })
+              return
+            }
+            const parsed = mod.parseLanguageSetting(arg)
+            if (!parsed) {
+              toast.show({
+                variant: "error",
+                title: mod.tMitsu("lang.toast.invalid.title", active, { input: arg }),
+                message: mod.tMitsu("lang.toast.invalid.message", active),
+                duration: 6000,
+              })
+              return
+            }
+            const saved = mod.saveLanguageConfig(parsed)
+            const desc = saved.language === "auto" ? undefined : mod.getLocaleDescriptor(saved.language)
+            const label = desc ? `${desc.nativeName} (${desc.code})` : "Auto"
+            toast.show({
+              variant: "success",
+              title: mod.tMitsu("lang.toast.updated.title", saved.language, { label }),
+              message:
+                saved.language === "auto"
+                  ? mod.tMitsu("lang.toast.updated.auto", saved.language)
+                  : mod.tMitsu("lang.toast.updated.fixed", saved.language, { label }),
+              duration: 5000,
+            })
+          })
+        },
       },
       {
         name: "theme.switch_mode",
