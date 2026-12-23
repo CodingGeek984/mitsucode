@@ -2436,6 +2436,43 @@ function App() {
         },
       },
       {
+        name: "mitsu.tone",
+        title: "Toggle direct no-lecture agent tone (direct / standard)",
+        category: "Agent",
+        run: () => {
+          void import("@mitsucode/core/mitsu/agent-config").then((mod) => {
+            const next = mod.toggleAgentTone()
+            toast.show({
+              variant: "success",
+              title: `Agent Tone: ${next.tone.toUpperCase()}`,
+              message:
+                next.tone === "direct"
+                  ? "Direct technical style active (no disclaimers or lectures)."
+                  : "Standard tone active.",
+            })
+          })
+        },
+      },
+      {
+        name: "mitsu.local-preset",
+        title: "Local / Unfiltered models preset (Ollama / LM Studio / vLLM auto-detect)",
+        category: "Agent",
+        run: () => {
+          void import("@mitsucode/core/mitsu/agent-config").then(async (mod) => {
+            const res = await mod.detectLocalUnfilteredPreset()
+            toast.show({
+              variant: res.availableModels.length > 0 ? "success" : "info",
+              title: "Local / Unfiltered Models",
+              message:
+                res.availableModels.length > 0
+                  ? `${res.summary}\nModels: ${res.availableModels.slice(0, 6).join(", ")}`
+                  : res.summary,
+              duration: 8000,
+            })
+          })
+        },
+      },
+      {
         name: "mitsu.verify",
         title: "Run local project verification & auto-repair (/verify [on|off|status|<cmd>])",
         slash: { name: "verify", arguments: true as const },

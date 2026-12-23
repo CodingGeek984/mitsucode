@@ -10,7 +10,12 @@ import { Permission } from "../permission.js"
 
 const plan = Agent.ID.make("plan")
 
-const selected = (directory: string) => `You are in Sec-Audit mode (AppSec & code hardening).
+import { getDirectToneBlock } from "../mitsu/agent-config"
+
+const selected = (directory: string) => [
+  `You are in Sec-Audit mode (AppSec & code hardening).`,
+  getDirectToneBlock(),
+].filter(Boolean).join("\n") + `
 Your primary objective is to audit source code, dependencies, configurations, and \`git diff\` for security vulnerabilities:
 - OWASP Top 10 (injection: SQL/NoSQL/command/XSS/SSTI, broken auth/access control, SSRF, insecure deserialization, security misconfiguration)
 - Hardcoded secrets, API keys, tokens, private keys, and sensitive data leaks

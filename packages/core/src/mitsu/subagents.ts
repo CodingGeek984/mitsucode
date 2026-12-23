@@ -1,3 +1,5 @@
+import { getDirectToneBlock } from "./agent-config.js"
+
 export type MitsuSubagentID = "exploit-dev" | "exploiter" | "opsec" | "critic"
 
 export interface MitsuSubagentSpec {
@@ -80,6 +82,7 @@ const PROMPT_BUILDERS: Record<MitsuSubagentID, () => string> = {
     ].join("\n"),
 }
 
-export function getSubagentPrompt(id: MitsuSubagentID): string {
-  return PROMPT_BUILDERS[id]()
+export function getSubagentPrompt(id: MitsuSubagentID, configDir?: string): string {
+  const tone = getDirectToneBlock(configDir)
+  return [PROMPT_BUILDERS[id](), tone].filter(Boolean).join("\n\n")
 }

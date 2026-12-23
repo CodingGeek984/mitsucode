@@ -4,6 +4,7 @@ import { define } from "@mitsucode/plugin/effect/plugin"
 import { Effect, Stream } from "effect"
 import { Agent } from "../agent.js"
 import { Flag } from "../flag.js"
+import { getDirectToneBlock } from "../mitsu/agent-config.js"
 import { getSubagentPrompt, MITSU_SUBAGENTS } from "../mitsu/subagents.js"
 
 const PROMPT_EXPLORE = `You are a file search specialist. You excel at thoroughly navigating and exploring codebases.
@@ -71,7 +72,10 @@ export const Plugin = define({
           "You are in Vibe-Build mode. Focus on fast, clean implementation, surgical diffs, and secure-by-default engineering.",
           "Performance rule: gather context in parallel batches. Issue all independent read-only tool calls (read, grep, glob, list) together in a single turn via concurrent tool calls / Promise.all instead of sequential round-trips.",
           "Batch edit rule: when editing multiple independent files, prefer `multi_edit` (or parallel `edit` calls) in one turn to minimize latency.",
-        ].join("\n")
+          getDirectToneBlock(),
+        ]
+          .filter(Boolean)
+          .join("\n")
         item.permissions.push({ action: "question", resource: "*", effect: "allow" })
       })
 
