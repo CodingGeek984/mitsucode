@@ -43,9 +43,12 @@ Initialize a compact project passport (`MITSU.md`) so MitsuCode understands your
 - **Vibe-Build** — Fast feature implementation, refactoring, and surgical bug fixes with secure defaults.
 - **Sec-Audit** — Dedicated read-only AppSec auditing mode for OWASP Top 10 flaws, secret leaks, injections, and broken access control.
 
-### Hyper-Dev Engine (`/map`, `/sprint`, `multi_edit`, TTFT)
+### Hyper-Dev Engine (`/map`, `/sprint`, `/live`, `/swarm`, `/blueprint`, `multi_edit`, TTFT)
 - **Local Symbol Indexer (`/map [refresh|stats]`, 0 tokens)**: Indexes TypeScript/JavaScript, Python, Go, and Rust symbols (exported functions, classes, interfaces, HTTP routes/handlers) with `mtime` caching and injects a `<= 1800` token slice prioritized by `/pin` and recently changed files.
 - **Batch Edits & Sprint Mode (`/sprint <task>`)**: Uses `multi_edit` + parallel reads (`Promise.all`), ultra-concise execution, instant post-turn `/scan` on changed files, and automatic `/verify`.
+- **Live Dev-Server Watcher (`/live [start [cmd]|stop|status|logs|fix]`)**: Auto-detects dev scripts (`MITSU.md`, `package.json`, `pyproject.toml`, `go.mod`), runs in background with a bounded 300-line ring buffer and process-group cleanup, captures TS/JS/Python/Go/bundler errors with 1.5s debounce, and dispatches `/map`-guided auto-fixes (capped at 3 attempts per error).
+- **Parallel Git Worktree Swarm (`/swarm [--race] <task> | status | diff <id> | merge <id> | clean`)**: Spawns up to 3 isolated `git worktree` branches in `.mitsu/worktrees/` (excluded from `git status`), runs `/verify` + local `/scan` per branch, and merges the chosen diff cleanly in one step.
+- **Single-Shot Project Scaffolding (`/blueprint <idea> [--stack <name>] [--force]`)**: Generates a runnable project (`ts-bun-api`, `react-vite-tailwind`, `python-fastapi`, `go-fiber`, `fullstack-react-node`) with `MITSU.md`, `.env.example`, `.gitignore`, smoke tests, local `/scan`, and `GUARD` overwrite protection.
 - **Speed Telemetry**: Compact turn footer metrics (`TTFT 0.8s · 4.2s · 38 tok/s`).
 
 ### Pentest, OSINT & Recon Suite (`/scope`, `/osint`, `/pentest`, `/jwt`, `/tools`, `/audit-report`)

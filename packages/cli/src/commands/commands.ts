@@ -79,7 +79,7 @@ const Root = Spec.make(
       : "mitsucode",
   {
     description:
-      "MitsuCode v1.0.0 — Unified CLI/TUI for Vibe-Build (/map, /sprint, /verify), OSINT & Recon (/osint), Pentest (/pentest, /scope, /jwt, /tools, /engagement), PoC Exploit-Dev (exploit-dev, exploiter), and OPSEC/Hardening (opsec, /sandbox, /doctor)",
+      "MitsuCode v1.0.0 — Unified CLI/TUI for Vibe-Build (/map, /sprint, /live, /swarm, /blueprint, /verify), OSINT & Recon (/osint), Pentest (/pentest, /scope, /jwt, /tools, /engagement), PoC Exploit-Dev (exploit-dev, exploiter), and OPSEC/Hardening (opsec, /sandbox, /doctor)",
     params: {
       ...ServerParams,
       ...PermissionParams,
