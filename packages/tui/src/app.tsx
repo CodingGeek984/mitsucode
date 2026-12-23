@@ -2399,6 +2399,43 @@ function App() {
         },
       },
       {
+        name: "mitsu.blueprint",
+        title: "Single-shot project scaffold (/blueprint <idea> [--stack <name>] [--force])",
+        slash: { name: "blueprint", arguments: true as const },
+        category: "Hyper-Dev",
+        run: (input?: string) => {
+          const dir = location.ref?.directory ?? data.location.default()?.directory ?? process.cwd()
+          const trimmed = (input ?? "").trim()
+          void import("@mitsucode/core/mitsu/blueprint").then(async (mod) => {
+            if (!trimmed) {
+              toast.show({
+                variant: "info",
+                title: "Blueprint Scaffolding",
+                message: `Usage: /blueprint <idea> [--stack ${mod.SUPPORTED_BLUEPRINT_STACKS.join("|")}] [--force]`,
+                duration: 7000,
+              })
+              return
+            }
+            const res = await mod.generateBlueprint(dir, trimmed)
+            if (res.blockedByGuard) {
+              toast.show({
+                variant: "warning",
+                title: "Blueprint Blocked by GUARD",
+                message: res.summary,
+                duration: 7000,
+              })
+              return
+            }
+            toast.show({
+              variant: res.ok ? "success" : "error",
+              title: `Blueprint Ready (${res.stack})`,
+              message: res.summary,
+              duration: 9000,
+            })
+          })
+        },
+      },
+      {
         name: "mitsu.verify",
         title: "Run local project verification & auto-repair (/verify [on|off|status|<cmd>])",
         slash: { name: "verify", arguments: true as const },
