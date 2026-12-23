@@ -2315,6 +2315,90 @@ function App() {
         },
       },
       {
+        name: "mitsu.swarm",
+        title: "Parallel git worktree agents (/swarm [--race] <task> | status | diff <id> | merge <id> | clean)",
+        slash: { name: "swarm", arguments: true as const },
+        category: "Hyper-Dev",
+        run: (input?: string) => {
+          const dir = location.ref?.directory ?? data.location.default()?.directory ?? process.cwd()
+          const trimmed = (input ?? "").trim()
+          const [rawSub, ...rest] = trimmed.split(/\s+/)
+          const sub = (rawSub ?? "status").toLowerCase()
+          const arg = rest.join(" ").trim()
+          void import("@mitsucode/core/mitsu/swarm").then(async (mod) => {
+            try {
+              if (!trimmed || sub === "status") {
+                const session = mod.getSwarmSession(dir)
+                if (!session) {
+                  toast.show({
+                    variant: "info",
+                    title: "Swarm Status",
+                    message: "No active swarm. Start one with /swarm <task> or /swarm --race <task>.",
+                  })
+                  return
+                }
+                await Promise.all(session.workers.map((w) => mod.evaluateSwarmWorker(w, { skipVerify: true })))
+                toast.show({
+                  variant: "info",
+                  title: `Swarm (${session.mode.toUpperCase()})`,
+                  message: mod.formatSwarmStatusTable(session),
+                  duration: 9000,
+                })
+                return
+              }
+              if (sub === "diff") {
+                if (!arg) {
+                  toast.show({ variant: "warning", title: "Swarm Diff", message: "Usage: /swarm diff <id>" })
+                  return
+                }
+                const diff = mod.getSwarmDiff(dir, arg)
+                toast.show({
+                  variant: "info",
+                  title: `Swarm Diff: ${arg}`,
+                  message: diff.slice(0, 600),
+                  duration: 9000,
+                })
+                return
+              }
+              if (sub === "merge") {
+                if (!arg) {
+                  toast.show({ variant: "warning", title: "Swarm Merge", message: "Usage: /swarm merge <id>" })
+                  return
+                }
+                const res = mod.mergeSwarmWorktree(dir, arg)
+                toast.show({ variant: "success", title: "Swarm Merged", message: res.message, duration: 7000 })
+                return
+              }
+              if (sub === "clean") {
+                const res = mod.cleanSwarmWorktrees(dir)
+                toast.show({ variant: "success", title: "Swarm Cleaned", message: res.message })
+                return
+              }
+
+              const isRace = sub === "--race" || trimmed.startsWith("--race ")
+              const task = isRace ? trimmed.replace(/^--race\s+/i, "").trim() : trimmed
+              if (!task) {
+                toast.show({ variant: "warning", title: "Swarm", message: "Provide a task: /swarm [--race] <task>" })
+                return
+              }
+              const session = mod.createSwarmWorktrees(dir, task, { mode: isRace ? "race" : "split" })
+              toast.show({
+                variant: "success",
+                title: `Swarm Started (${session.mode.toUpperCase()})`,
+                message: `Created ${session.workers.length} isolated worktree(s) in .mitsu/worktrees/. Run /swarm status to inspect.`,
+                duration: 7000,
+              })
+            } catch (err) {
+              toast.show({
+                variant: "error",
+                title: "Swarm Error",
+                message: err instanceof Error ? err.message : String(err),
+              })
+            }
+          })
+        },
+      },
+      {
         name: "mitsu.verify",
         title: "Run local project verification & auto-repair (/verify [on|off|status|<cmd>])",
         slash: { name: "verify", arguments: true as const },
