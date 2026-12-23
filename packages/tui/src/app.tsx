@@ -120,6 +120,7 @@ import { runLocalProbe } from "@mitsucode/core/mitsu/probe"
 import { installPreCommitHook } from "@mitsucode/core/mitsu/precommit-hook"
 import {
   executeBackdropCommand,
+  executeKatanaCommand,
   getBackdropConfig,
   subscribeBackdropConfig,
   type BackdropMode,
@@ -852,8 +853,18 @@ function App() {
   )
   const backdropMode = createMemo<BackdropMode>(() => {
     const agent = local.agent.current()
-    if (agent?.name === "Sec-Audit" || agent?.id === "plan") return "Sec-Audit"
+    const id = (agent?.id ?? "").toLowerCase()
+    const name = (agent?.name ?? "").toLowerCase()
+    if (name === "sec-audit" || id === "plan") return "Sec-Audit"
+    if (id === "exploit-dev" || name === "exploit-dev") return "Exploit-Dev"
+    if (id === "exploiter" || name === "exploiter") return "Exploiter"
+    if (id === "opsec" || name === "opsec") return "OPSEC"
+    if (id === "critic" || name === "critic") return "Critic"
     return "Vibe-Build"
+  })
+  const backdropStreaming = createMemo(() => {
+    if (route.data.type !== "session") return false
+    return data.session.status(route.data.sessionID) === "running"
   })
 
   const connected = useConnected()
@@ -2743,6 +2754,24 @@ function App() {
         },
       },
       {
+        name: "mitsu.katana",
+        title: "Katana HD backdrop (/katana [animated|static|reactive|crimson|dim <0-100>|off])",
+        slash: { name: "katana", arguments: true as const },
+        category: "Appearance",
+        run: (input?: string) => {
+          const res = executeKatanaCommand(input, {
+            width: dimensions().width,
+            height: dimensions().height,
+          })
+          toast.show({
+            variant: res.variant,
+            title: res.title,
+            message: res.message,
+            duration: 5000,
+          })
+        },
+      },
+      {
         name: "mitsu.bg",
         title: "Terminal backdrop (status | katana | off | persist on|off | dim | normal | bright)",
         slash: { name: "bg", arguments: true as const },
@@ -3072,6 +3101,7 @@ function App() {
         <MitsuBackdrop
           view={route.data.type === "session" ? "session" : "home"}
           mode={backdropMode()}
+          streaming={backdropStreaming()}
         />
       </Show>
       <box

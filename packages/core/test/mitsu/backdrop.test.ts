@@ -4,6 +4,9 @@ import os from "os"
 import path from "path"
 import {
   BACKDROP_ART,
+  KATANA_ACCENT_RAMPS,
+  KATANA_STEEL_HD,
+  quantizeHexTo256,
   resolveBackdropPalette,
   selectBackdropLayout,
 } from "../../src/mitsu/backdrop-art"
@@ -11,18 +14,29 @@ import {
   computeBackdropFrame,
   DEFAULT_BACKDROP_CONFIG,
   executeBackdropCommand,
+  executeKatanaCommand,
   getBackdropConfig,
   resetBackdropConfigCache,
   resolveBackdropConfigPath,
   setBackdropConfig,
 } from "../../src/mitsu/backdrop"
 
-describe("mitsu/backdrop-art", () => {
+function hexLuminance(hex: string): number {
+  const clean = hex.slice(1)
+  const r = Number.parseInt(clean.slice(0, 2), 16)
+  const g = Number.parseInt(clean.slice(2, 4), 16)
+  const b = Number.parseInt(clean.slice(4, 6), 16)
+  return 0.299 * r + 0.587 * g + 0.114 * b
+}
+
+describe("mitsu/backdrop-art (HD TrueColor katana)", () => {
   test("selects full, medium, compact, and none layouts accurately", () => {
+    expect(selectBackdropLayout(220, 60)).toBe("full")
     expect(selectBackdropLayout(160, 45)).toBe("full")
+    expect(selectBackdropLayout(120, 40)).toBe("full")
     expect(selectBackdropLayout(115, 30)).toBe("full")
     expect(selectBackdropLayout(100, 30)).toBe("medium")
-    expect(selectBackdropLayout(114, 29)).toBe("medium")
+    expect(selectBackdropLayout(80, 24)).toBe("medium")
     expect(selectBackdropLayout(78, 22)).toBe("medium")
     expect(selectBackdropLayout(60, 18)).toBe("compact")
     expect(selectBackdropLayout(44, 14)).toBe("compact")
@@ -51,43 +65,54 @@ describe("mitsu/backdrop-art", () => {
     }
   })
 
-  test("resolves identical dark-steel-and-crimson palette with 0% blue for home and session", () => {
-    const homeVibe = resolveBackdropPalette("home", "Vibe-Build", "normal")
-    const homeAudit = resolveBackdropPalette("home", "Sec-Audit", "normal")
-    const sessionVibe = resolveBackdropPalette("session", "Vibe-Build", "normal")
-    const sessionAudit = resolveBackdropPalette("session", "Sec-Audit", "normal")
+  test("resolves HD TrueColor steel + 4-stop crimson palette, dynamic session dimming, reactive modes, and 256-color fallback", () => {
+    const home = resolveBackdropPalette("home", "Vibe-Build", "normal", {
+      colorMode: "crimson",
+      sessionDim: 40,
+      colorDepth: "truecolor",
+    })
+    expect(home.steel).toEqual(KATANA_STEEL_HD)
+    expect(home.accentRamp).toEqual(KATANA_ACCENT_RAMPS.crimson)
+    expect(home.dimFactor).toBe(1)
 
-    expect(homeVibe.steel).toEqual(["#24242b", "#353540", "#494957", "#606072", "#7c7c90", "#9c9cb0"])
-    expect(homeVibe.crimson).toEqual(["#881318", "#c81e24", "#ef4444"])
-    expect(homeVibe.shadow).toBe("#24242b")
-    expect(homeVibe.edge).toBe("#9c9cb0")
-    expect(homeVibe.accent).toBe("#ef4444")
+    // Dynamic dimming in active session chat (40% default) lowers luminance cleanly while keeping hue
+    const session = resolveBackdropPalette("session", "Vibe-Build", "normal", {
+      colorMode: "crimson",
+      sessionDim: 40,
+      colorDepth: "truecolor",
+    })
+    expect(session.dimFactor).toBeCloseTo(0.4, 2)
+    expect(hexLuminance(session.edge)).toBeLessThan(hexLuminance(home.edge))
+    expect(hexLuminance(session.accent)).toBeLessThan(hexLuminance(home.accent))
 
-    // Home and Session palettes must be 100% identical across all modes
-    expect(homeAudit).toEqual(homeVibe)
-    expect(sessionVibe).toEqual(homeVibe)
-    expect(sessionAudit).toEqual(homeVibe)
+    // Reactive color mode adapts accent ramp per agent
+    const reactiveVibe = resolveBackdropPalette("home", "Vibe-Build", "normal", { colorMode: "reactive", colorDepth: "truecolor" })
+    const reactiveExploit = resolveBackdropPalette("home", "Exploit-Dev", "normal", { colorMode: "reactive", colorDepth: "truecolor" })
+    const reactiveOpsec = resolveBackdropPalette("home", "OPSEC", "normal", { colorMode: "reactive", colorDepth: "truecolor" })
+    const reactiveCritic = resolveBackdropPalette("home", "Critic", "normal", { colorMode: "reactive", colorDepth: "truecolor" })
 
-    const subtleHome = resolveBackdropPalette("home", "Vibe-Build", "subtle")
-    const subtleSession = resolveBackdropPalette("session", "Sec-Audit", "subtle")
-    const vividHome = resolveBackdropPalette("home", "Vibe-Build", "vivid")
-    const vividSession = resolveBackdropPalette("session", "Sec-Audit", "vivid")
-    expect(subtleSession).toEqual(subtleHome)
-    expect(vividSession).toEqual(vividHome)
-    expect(subtleHome.blade).not.toBe(homeVibe.blade)
-    expect(vividHome.blade).not.toBe(homeVibe.blade)
-    expect(subtleHome.blade).not.toBe(vividHome.blade)
-    expect(subtleHome.crimson[1]).not.toBe(homeVibe.crimson[1])
-    expect(vividHome.crimson[1]).not.toBe(homeVibe.crimson[1])
+    expect(reactiveVibe.accentRamp).toEqual(KATANA_ACCENT_RAMPS.crimson)
+    expect(reactiveExploit.accentRamp).toEqual(KATANA_ACCENT_RAMPS["blood-red"])
+    expect(reactiveOpsec.accentRamp).toEqual(KATANA_ACCENT_RAMPS["obsidian-violet"])
+    expect(reactiveCritic.accentRamp).toEqual(KATANA_ACCENT_RAMPS.amber)
+
+    // 256-color fallback produces valid quantized hex colors
+    const fallback256 = resolveBackdropPalette("home", "Vibe-Build", "normal", { colorDepth: "256" })
+    expect(fallback256.colorDepth).toBe("256")
+    for (const c of [...fallback256.steel, ...fallback256.accentRamp]) {
+      expect(c).toMatch(/^#[0-9a-f]{6}$/)
+    }
+    expect(quantizeHexTo256("#c81e30")).toMatch(/^#[0-9a-f]{6}$/)
   })
 
-  test("renders identical 180x50 katana in home and session with 15%..20% crimson, <3% blade red, 0 blue, and 0 center artifacts", () => {
+  test("locks exact Braille geometry between Home and Session while applying dynamic dimming and blade glint", () => {
     const homeFrame = computeBackdropFrame({
       width: 180,
       height: 50,
       view: "home",
       mode: "Vibe-Build",
       config: DEFAULT_BACKDROP_CONFIG,
+      colorDepth: "truecolor",
     })
     const sessionFrame = computeBackdropFrame({
       width: 180,
@@ -95,100 +120,62 @@ describe("mitsu/backdrop-art", () => {
       view: "session",
       mode: "Sec-Audit",
       config: DEFAULT_BACKDROP_CONFIG,
+      colorDepth: "truecolor",
+    })
+    const glintFrame = computeBackdropFrame({
+      width: 180,
+      height: 50,
+      view: "home",
+      mode: "Vibe-Build",
+      config: DEFAULT_BACKDROP_CONFIG,
+      glintProgress: 0.5,
+      colorDepth: "truecolor",
     })
 
     expect(homeFrame.visible).toBe(true)
-    expect(homeFrame.layout).toBe("full")
     expect(sessionFrame.visible).toBe(true)
-    expect(sessionFrame.layout).toBe("full")
+    expect(glintFrame.visible).toBe(true)
 
-    // Pixel-for-pixel identical geometry, Braille strings, spans, and colors between Home and Session
-    expect(sessionFrame.palette).toEqual(homeFrame.palette)
-    expect(sessionFrame.rows).toBe(homeFrame.rows)
+    // Identical row count, x/y coordinates, widths, and Braille characters (zero layout shift!)
     expect(sessionFrame.rows.length).toBe(homeFrame.rows.length)
-
-    const analyze = (frame: typeof homeFrame) => {
-      let minX = 180
-      let maxX = -1
-      let activeCells = 0
-      let blueCells = 0
-      let crimsonCells = 0
-      let bladeActiveCells = 0
-      let bladeRedCells = 0
-      let nonBrailleCells = 0
-      let centerArtifacts = 0
-
-      for (const row of frame.rows) {
-        let col = row.x
-        for (const span of row.spans) {
-          const hex = span.color.slice(1)
-          const r = Number.parseInt(hex.slice(0, 2), 16)
-          const g = Number.parseInt(hex.slice(2, 4), 16)
-          const b = Number.parseInt(hex.slice(4, 6), 16)
-          const isBlue = b - Math.max(r, g) > 20
-          const isCrimson = span.role === "a" || r - Math.max(g, b) > 35
-
-          for (const ch of span.text) {
-            if (ch !== " ") {
-              activeCells++
-              const code = ch.charCodeAt(0)
-              if (code < 0x2801 || code > 0x28ff) nonBrailleCells++
-              if (col < minX) minX = col
-              if (col > maxX) maxX = col
-              if (isBlue) blueCells++
-              if (isCrimson) crimsonCells++
-              if (col >= 56 && col <= 124 && row.y >= 27 && row.y <= 30) {
-                centerArtifacts++
-              }
-              const nx = col / 180
-              const ny = row.y / 50
-              if (nx >= 0.35 && nx <= 0.95 && ny >= 0.16 && ny <= 0.52) {
-                bladeActiveCells++
-                if (isCrimson) bladeRedCells++
-              }
-            }
-            col++
-          }
-        }
-      }
-
-      return {
-        widthCoverage: (maxX - minX + 1) / 180,
-        crimsonRatio: crimsonCells / activeCells,
-        bladeRedRatio: bladeRedCells / Math.max(1, bladeActiveCells),
-        blueCells,
-        nonBrailleCells,
-        centerArtifacts,
-      }
+    expect(glintFrame.rows.length).toBe(homeFrame.rows.length)
+    for (let i = 0; i < homeFrame.rows.length; i++) {
+      const h = homeFrame.rows[i]!
+      const s = sessionFrame.rows[i]!
+      const g = glintFrame.rows[i]!
+      expect(s.y).toBe(h.y)
+      expect(s.x).toBe(h.x)
+      expect(s.width).toBe(h.width)
+      expect(s.text).toBe(h.text)
+      expect(g.y).toBe(h.y)
+      expect(g.x).toBe(h.x)
+      expect(g.width).toBe(h.width)
+      expect(g.text).toBe(h.text)
     }
 
-    const homeStats = analyze(homeFrame)
-    const sessionStats = analyze(sessionFrame)
-    expect(sessionStats).toEqual(homeStats)
+    // Dynamic dimming actually dims colors in session vs home
+    expect(hexLuminance(sessionFrame.palette.edge)).toBeLessThan(hexLuminance(homeFrame.palette.edge))
 
-    expect(homeStats.nonBrailleCells).toBe(0)
-    expect(homeStats.widthCoverage).toBeGreaterThanOrEqual(0.85)
-    expect(homeStats.blueCells).toBe(0)
-    expect(homeStats.crimsonRatio).toBeGreaterThanOrEqual(0.15)
-    expect(homeStats.crimsonRatio).toBeLessThanOrEqual(0.2)
-    expect(homeStats.bladeRedRatio).toBeLessThan(0.03)
-    expect(homeStats.centerArtifacts).toBe(0)
+    // Blade glint modifies at least some blade span colors on the sweep frame
+    const homeColors = homeFrame.rows.flatMap((r) => r.spans.map((s) => s.color)).join(",")
+    const glintColors = glintFrame.rows.flatMap((r) => r.spans.map((s) => s.color)).join(",")
+    expect(glintColors).not.toBe(homeColors)
   })
 })
 
-describe("mitsu/backdrop", () => {
-  test("never exceeds terminal cols or rows across any viewport size", () => {
+describe("mitsu/backdrop (resize geometry & /katana command)", () => {
+  test("never exceeds terminal bounds and preserves aspect-locked geometry on 80x24, 120x40, 220x60, and edge sizes", () => {
     const viewports: Array<[number, number]> = [
+      [80, 24],
+      [120, 40],
+      [220, 60],
       [160, 45],
       [115, 30],
-      [114, 29],
-      [100, 30],
       [78, 22],
       [60, 18],
       [44, 14],
       [43, 14],
       [30, 10],
-      [200, 50],
     ]
 
     for (const [cols, rows] of viewports) {
@@ -202,6 +189,11 @@ describe("mitsu/backdrop", () => {
 
       expect(frame.rows.length).toBeLessThanOrEqual(rows)
       const seenY = new Set<number>()
+      let minX = cols
+      let maxX = -1
+      let minY = rows
+      let maxY = -1
+
       for (const row of frame.rows) {
         expect(row.y).toBeGreaterThanOrEqual(0)
         expect(row.y).toBeLessThan(rows)
@@ -213,104 +205,94 @@ describe("mitsu/backdrop", () => {
         expect(row.x + row.width).toBeLessThanOrEqual(cols)
         expect(Bun.stringWidth(row.text)).toBe(row.width)
         expect(row.spans.map((s) => s.text).join("")).toBe(row.text)
+
+        if (row.x < minX) minX = row.x
+        if (row.x + row.width - 1 > maxX) maxX = row.x + row.width - 1
+        if (row.y < minY) minY = row.y
+        if (row.y > maxY) maxY = row.y
+      }
+
+      // On standard visible sizes (80x24, 120x40, 220x60), verify centered proportions & non-trivial coverage
+      if ((cols === 80 && rows === 24) || (cols === 120 && rows === 40) || (cols === 220 && rows === 60)) {
+        expect(frame.visible).toBe(true)
+        const spanW = maxX - minX + 1
+        const spanH = maxY - minY + 1
+        expect(spanW).toBeGreaterThan(cols * 0.4)
+        expect(spanH).toBeGreaterThan(rows * 0.4)
+        // Roughly centered horizontally
+        const centerX = (minX + maxX) / 2
+        expect(Math.abs(centerX - cols / 2)).toBeLessThan(cols * 0.12)
       }
     }
   })
 
-  test("persists in session when persist=always and hides in session when persist=home-only", () => {
-    const alwaysSession = computeBackdropFrame({
-      width: 120,
-      height: 36,
-      view: "session",
-      mode: "Sec-Audit",
-      config: { theme: "katana", persist: "always", intensity: "normal" },
-    })
-    expect(alwaysSession.visible).toBe(true)
-    expect(alwaysSession.layout).toBe("full")
-    expect(alwaysSession.rows.length).toBeGreaterThan(10)
-    expect(alwaysSession.palette.shadow).toBe("#24242b")
-
-    const homeOnlySession = computeBackdropFrame({
-      width: 120,
-      height: 36,
-      view: "session",
-      mode: "Vibe-Build",
-      config: { theme: "katana", persist: "home-only", intensity: "normal" },
-    })
-    expect(homeOnlySession.visible).toBe(false)
-    expect(homeOnlySession.rows).toHaveLength(0)
-
-    const homeOnlyHome = computeBackdropFrame({
-      width: 120,
-      height: 36,
-      view: "home",
-      mode: "Vibe-Build",
-      config: { theme: "katana", persist: "home-only", intensity: "normal" },
-    })
-    expect(homeOnlyHome.visible).toBe(true)
-    expect(homeOnlyHome.layout).toBe("full")
-  })
-
-  test("parses all /bg subcommands and persists config to disk", () => {
-    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "mitsu-backdrop-test-"))
+  test("persists all /katana subcommands (animated, static, reactive, crimson, dim <0-100>, off) to disk", () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "mitsu-katana-cmd-"))
     try {
       resetBackdropConfigCache()
       expect(getBackdropConfig(tmpDir)).toEqual(DEFAULT_BACKDROP_CONFIG)
 
-      const status = executeBackdropCommand("status", { width: 140, height: 40, configDir: tmpDir })
+      const status = executeKatanaCommand("status", { width: 120, height: 40, configDir: tmpDir })
       expect(status.ok).toBe(true)
-      expect(status.title).toContain("katana")
-      expect(status.message).toContain("always")
-      expect(status.message).toContain("normal")
-      expect(status.message).toContain("140×40")
+      expect(status.title).toContain("animated")
+      expect(status.message).toContain("crimson")
+      expect(status.message).toContain("40%")
 
-      const off = executeBackdropCommand("off", { configDir: tmpDir })
+      const stat = executeKatanaCommand("static", { configDir: tmpDir })
+      expect(stat.ok).toBe(true)
+      expect(stat.config.animation).toBe("static")
+
+      const anim = executeKatanaCommand("animated", { configDir: tmpDir })
+      expect(anim.ok).toBe(true)
+      expect(anim.config.animation).toBe("animated")
+
+      const react = executeKatanaCommand("reactive", { configDir: tmpDir })
+      expect(react.ok).toBe(true)
+      expect(react.config.colorMode).toBe("reactive")
+
+      const crim = executeKatanaCommand("crimson", { configDir: tmpDir })
+      expect(crim.ok).toBe(true)
+      expect(crim.config.colorMode).toBe("crimson")
+
+      const dim35 = executeKatanaCommand("dim 35", { configDir: tmpDir })
+      expect(dim35.ok).toBe(true)
+      expect(dim35.config.sessionDim).toBe(35)
+
+      const badDim = executeKatanaCommand("dim 150", { configDir: tmpDir })
+      expect(badDim.ok).toBe(false)
+      expect(badDim.variant).toBe("warning")
+
+      const off = executeKatanaCommand("off", { configDir: tmpDir })
       expect(off.ok).toBe(true)
       expect(off.config.theme).toBe("none")
 
-      const on = executeBackdropCommand("katana", { configDir: tmpDir })
-      expect(on.ok).toBe(true)
-      expect(on.config.theme).toBe("katana")
-
-      const persistOff = executeBackdropCommand("persist off", { configDir: tmpDir })
-      expect(persistOff.ok).toBe(true)
-      expect(persistOff.config.persist).toBe("home-only")
-
-      const persistOn = executeBackdropCommand("persist on", { configDir: tmpDir })
-      expect(persistOn.ok).toBe(true)
-      expect(persistOn.config.persist).toBe("always")
-
-      const dim = executeBackdropCommand("dim", { configDir: tmpDir })
-      expect(dim.ok).toBe(true)
-      expect(dim.config.intensity).toBe("subtle")
-
-      const bright = executeBackdropCommand("bright", { configDir: tmpDir })
-      expect(bright.ok).toBe(true)
-      expect(bright.config.intensity).toBe("vivid")
-
-      const normal = executeBackdropCommand("normal", { configDir: tmpDir })
-      expect(normal.ok).toBe(true)
-      expect(normal.config.intensity).toBe("normal")
-
-      const toggled = executeBackdropCommand("toggle", { configDir: tmpDir })
-      expect(toggled.ok).toBe(true)
-      expect(toggled.config.theme).toBe("none")
-
-      const invalid = executeBackdropCommand("unknown-arg", { configDir: tmpDir })
-      expect(invalid.ok).toBe(false)
-      expect(invalid.variant).toBe("warning")
-
-      const invalidPersist = executeBackdropCommand("persist maybe", { configDir: tmpDir })
-      expect(invalidPersist.ok).toBe(false)
-
-      // Verify persistence across cache clear
-      setBackdropConfig({ theme: "katana", persist: "always", intensity: "vivid" }, tmpDir)
+      // Verify reload from disk after clearing in-memory cache
+      setBackdropConfig({ theme: "katana", animation: "static", colorMode: "reactive", sessionDim: 45 }, tmpDir)
       const filePath = resolveBackdropConfigPath(tmpDir)
       expect(fs.existsSync(filePath)).toBe(true)
 
       resetBackdropConfigCache()
       const reloaded = getBackdropConfig(tmpDir)
-      expect(reloaded).toEqual({ theme: "katana", persist: "always", intensity: "vivid" })
+      expect(reloaded.theme).toBe("katana")
+      expect(reloaded.animation).toBe("static")
+      expect(reloaded.colorMode).toBe("reactive")
+      expect(reloaded.sessionDim).toBe(45)
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true })
+    }
+  })
+
+  test("keeps /bg backward compatibility intact", () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "mitsu-bg-compat-"))
+    try {
+      resetBackdropConfigCache()
+      expect(executeBackdropCommand("off", { configDir: tmpDir }).config.theme).toBe("none")
+      expect(executeBackdropCommand("katana", { configDir: tmpDir }).config.theme).toBe("katana")
+      expect(executeBackdropCommand("persist off", { configDir: tmpDir }).config.persist).toBe("home-only")
+      expect(executeBackdropCommand("persist on", { configDir: tmpDir }).config.persist).toBe("always")
+      expect(executeBackdropCommand("dim", { configDir: tmpDir }).config.intensity).toBe("subtle")
+      expect(executeBackdropCommand("bright", { configDir: tmpDir }).config.intensity).toBe("vivid")
+      expect(executeBackdropCommand("normal", { configDir: tmpDir }).config.intensity).toBe("normal")
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true })
     }

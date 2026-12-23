@@ -21,13 +21,19 @@ function cachedRgba(hex: string): RGBA {
   return color
 }
 
+const GLINT_INTERVAL_MS = 7_000
+const GLINT_DURATION_MS = 1_200
+const GLINT_STEP_MS = 100 // 10 FPS strictly during the 1.2s glint pass (0 FPS while idle)
+
 export function MitsuBackdrop(props: {
   view: BackdropView
   mode: BackdropMode
+  streaming?: boolean
   configDir?: string
 }) {
   const dimensions = useTerminalDimensions()
   const [config, setConfig] = createSignal<BackdropConfig>(getBackdropConfig(props.configDir))
+  const [glintProgress, setGlintProgress] = createSignal<number | undefined>(undefined)
 
   createEffect(() => {
     const dir = props.configDir
@@ -43,8 +49,50 @@ export function MitsuBackdrop(props: {
     return true
   })
 
-  // Locked strictly to root terminal dimensions (rootCols x rootRows) and intensity.
-  // Switching Home <-> Session, changing mode, opening sidebars, or streaming text never recomputes rows.
+  // Ultra-lightweight blade glint scheduler:
+  // - Runs a 1.2s sweep at 10 FPS once every 7s
+  // - 0 timers / 0 redraws during idle periods or when static
+  // - Automatically pauses while LLM is actively streaming
+  createEffect(() => {
+    const active = isVisible() && config().animation === "animated" && !props.streaming
+    if (!active) {
+      setGlintProgress(undefined)
+      return
+    }
+
+    let sweepTimer: ReturnType<typeof setInterval> | undefined
+    const stopSweep = () => {
+      if (sweepTimer !== undefined) {
+        clearInterval(sweepTimer)
+        sweepTimer = undefined
+      }
+      setGlintProgress(undefined)
+    }
+
+    const startSweep = () => {
+      stopSweep()
+      const totalSteps = Math.max(1, Math.round(GLINT_DURATION_MS / GLINT_STEP_MS))
+      let step = 0
+      setGlintProgress(0)
+      sweepTimer = setInterval(() => {
+        step++
+        if (step > totalSteps) {
+          stopSweep()
+          return
+        }
+        setGlintProgress(step / totalSteps)
+      }, GLINT_STEP_MS)
+    }
+
+    const cycleTimer = setInterval(startSweep, GLINT_INTERVAL_MS)
+    onCleanup(() => {
+      clearInterval(cycleTimer)
+      stopSweep()
+    })
+  })
+
+  // Geometry is strictly locked to root terminal dimensions (rootCols x rootRows).
+  // Dynamic dimming (Home 100% vs Session sessionDim%) and reactive accent only adjust RGB colors.
   const frame = createMemo(() => {
     if (!isVisible()) return null
     const dims = dimensions()
@@ -52,9 +100,10 @@ export function MitsuBackdrop(props: {
     return computeBackdropFrame({
       width: dims.width,
       height: dims.height,
-      view: "home",
-      mode: "Vibe-Build",
+      view: props.view,
+      mode: props.mode,
       config: { ...cfg, persist: "always" },
+      glintProgress: glintProgress(),
     })
   })
 
