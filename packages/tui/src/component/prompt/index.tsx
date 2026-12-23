@@ -98,6 +98,7 @@ import { useDirectoryRecents } from "../../prompt/directory-recents"
 import { directoryRecentValue } from "../../prompt/directory-completion"
 import { useWorkingDirectoryActions } from "../../ui/working-directory-actions"
 import { truncateFilePath } from "../../ui/file-path"
+import { getActiveLanguage } from "@mitsucode/core/mitsu/i18n"
 import { PromptMetadataRow } from "./metadata"
 import {
   getAutoAuditConfig,
@@ -1926,13 +1927,23 @@ export function Prompt(props: PromptProps) {
     const unsub = subscribeAutoAudit(syncAudit)
     onCleanup(unsub)
   })
-  const primaryModes = createMemo(() =>
-    local.agent.list().map((item) => ({
-      id: item.id,
-      name: item.name,
-      color: local.agent.color(item.id),
-    })),
-  )
+  const SPECIALIZED_SUBAGENT_IDS = new Set(["exploit-dev", "exploiter", "opsec", "critic"])
+  const primaryModes = createMemo(() => {
+    const activeID = local.agent.current()?.id
+    return local.agent
+      .list()
+      .filter((item) => !SPECIALIZED_SUBAGENT_IDS.has(item.id) || item.id === activeID)
+      .map((item) => ({
+        id: item.id,
+        name: item.name,
+        color: local.agent.color(item.id),
+      }))
+  })
+  const activeLanguage = createMemo(() => {
+    // Re-read when agent/route updates so /lang changes reflect cleanly
+    local.agent.current()
+    return getActiveLanguage().toUpperCase()
+  })
   const maxHeight = createMemo(() => Math.max(6, Math.floor(dimensions().height / 3)))
 
   const promptBg = createMemo(() => theme.decrease(theme.background.raised.base))
@@ -2145,6 +2156,7 @@ export function Prompt(props: PromptProps) {
                 onSelectAgent={(id) => local.agent.set(id)}
                 autoAudit={autoAudit()}
                 autoAuditScanning={autoAuditScanning()}
+                language={activeLanguage()}
                 onToggleAutoAudit={() => {
                   const next = !autoAudit()
                   setAutoAuditConfig(workspaceDir(), { autoAudit: next })

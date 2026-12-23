@@ -20,6 +20,7 @@ export function PromptMetadataRow(props: {
   autoAudit?: boolean
   autoAuditScanning?: boolean
   onToggleAutoAudit?: () => void
+  language?: string
   auto: boolean
   model: string
   provider: string
@@ -42,14 +43,24 @@ export function PromptMetadataRow(props: {
   const showAutoAudit = createMemo(
     () => props.mode === "normal" && props.autoAudit !== undefined && dimensions().width >= 60,
   )
+  const showLanguage = createMemo(
+    () => props.mode === "normal" && Boolean(props.language) && dimensions().width >= 76,
+  )
   const modeLabelWidth = createMemo(() => {
     if (!showModeStrip() || !props.agents) return props.agent ?? ""
     return props.agents.map((item) => item.name).join("  ")
   })
   const reservedRight = createMemo(() => {
-    if (!showAutoAudit()) return 0
-    if (props.autoAuditScanning) return stringWidth("  Auto-Audit: SCANNING...")
-    return stringWidth(props.autoAudit ? "  Auto-Audit: ON" : "  Auto-Audit: OFF")
+    let width = 0
+    if (showLanguage() && props.language) {
+      width += stringWidth(`  Lang: ${props.language}`)
+    }
+    if (showAutoAudit()) {
+      width += props.autoAuditScanning
+        ? stringWidth("  Auto-Audit: SCANNING...")
+        : stringWidth(props.autoAudit ? "  Auto-Audit: ON" : "  Auto-Audit: OFF")
+    }
+    return width
   })
   const layout = createMemo(() => {
     if (props.mode === "shell") return { agent: props.agent ?? "Shell", model: "" }
@@ -172,22 +183,38 @@ export function PromptMetadataRow(props: {
           </Show>
         </Show>
       </box>
-      <Show when={showAutoAudit()}>
-        <box flexShrink={0} onMouseUp={() => props.onToggleAutoAudit?.()}>
-          <text wrapMode="none" fg={fade(theme.text.muted, props.modelAlpha)}>
-            Auto-Audit:{" "}
-            <span
-              style={{
-                fg: fade(
-                  props.autoAuditScanning || props.autoAudit ? RGBA.fromHex("#38bdf8") : theme.text.muted,
-                  props.modelAlpha,
-                ),
-                attributes: props.autoAuditScanning ? TextAttributes.BOLD : undefined,
-              }}
-            >
-              {props.autoAuditScanning ? "SCANNING..." : props.autoAudit ? "ON" : "OFF"}
-            </span>
-          </text>
+      <Show when={showLanguage() || showAutoAudit()}>
+        <box flexDirection="row" gap={2} flexShrink={0}>
+          <Show when={showLanguage() && props.language}>
+            {(lang) => (
+              <box flexShrink={0}>
+                <text wrapMode="none" fg={fade(theme.text.muted, props.modelAlpha)}>
+                  Lang:{" "}
+                  <span style={{ fg: fade(RGBA.fromHex("#94a3b8"), props.modelAlpha) }}>
+                    {lang()}
+                  </span>
+                </text>
+              </box>
+            )}
+          </Show>
+          <Show when={showAutoAudit()}>
+            <box flexShrink={0} onMouseUp={() => props.onToggleAutoAudit?.()}>
+              <text wrapMode="none" fg={fade(theme.text.muted, props.modelAlpha)}>
+                Auto-Audit:{" "}
+                <span
+                  style={{
+                    fg: fade(
+                      props.autoAuditScanning || props.autoAudit ? RGBA.fromHex("#38bdf8") : theme.text.muted,
+                      props.modelAlpha,
+                    ),
+                    attributes: props.autoAuditScanning ? TextAttributes.BOLD : undefined,
+                  }}
+                >
+                  {props.autoAuditScanning ? "SCANNING..." : props.autoAudit ? "ON" : "OFF"}
+                </span>
+              </text>
+            </box>
+          </Show>
         </box>
       </Show>
     </box>
