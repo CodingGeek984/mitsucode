@@ -7,8 +7,10 @@ import { ModelRetry } from "../model-retry.js"
 
 export const MAX_FALLBACK_MODELS_PER_REQUEST = 3
 export const OPENROUTER_FREE_MAX_TOKENS = 8192
+export const DEFAULT_QUOTA_COOLDOWN_MS = 5 * 60 * 1000
+export const DEFAULT_RATE_LIMIT_COOLDOWN_MS = 3 * 60 * 1000
 
-export type FallbackReason = "quota" | "rate-limit" | "timeout" | "5xx"
+export type FallbackReason = "quota" | "rate-limit" | "tpm" | "timeout" | "5xx"
 
 export interface FallbackConfig {
   readonly enabled: boolean
@@ -51,6 +53,14 @@ export const DEFAULT_FALLBACK_CONFIG: FallbackConfig = {
 const QUOTA_TEXT =
   /free usage limit reached|used today['’]?s free messages|requires more credits|insufficient[-_\s]?(?:quota|balance)|(?<!token_)quota/i
 
+const TPM_LIMIT_TEXT = /tokens per minute|\bTPM\b/i
+
+const TPM_OR_TOO_LARGE_TEXT =
+  /tokens per minute|\bTPM\b|request too large|request entity too large|payload too large/i
+
+const RATE_LIMIT_TEXT =
+  /rate[-_\s]?limit|too many requests|temporarily rate[-_\s]?limited|provider returned (?:an )?error/i
+
 const TIMEOUT_NETWORK_CODES = new Set([
   "ETIMEDOUT",
   "UND_ERR_HEADERS_TIMEOUT",
@@ -65,11 +75,12 @@ const TIMEOUT_NETWORK_CODES = new Set([
   "ENETDOWN",
 ])
 
-const AUTO_PROVIDER_ORDER = ["openrouter", "google", "groq", "ollama", "vllm", "lmstudio"] as const
+const AUTO_PROVIDER_ORDER = ["openrouter", "google", "groq", "opencode", "ollama", "vllm", "lmstudio"] as const
 const AUTO_PROVIDER_ENV_KEYS: Readonly<Record<(typeof AUTO_PROVIDER_ORDER)[number], readonly string[]>> = {
   openrouter: ["OPENROUTER_API_KEY"],
   google: ["GEMINI_API_KEY", "GOOGLE_API_KEY", "GOOGLE_GENERATIVE_AI_API_KEY"],
   groq: ["GROQ_API_KEY"],
+  opencode: ["OPENCODE_API_KEY"],
   ollama: ["OLLAMA_HOST", "OLLAMA_BASE_URL"],
   vllm: ["VLLM_BASE_URL", "VLLM_API_KEY"],
   lmstudio: ["LMSTUDIO_BASE_URL"],
@@ -77,6 +88,7 @@ const AUTO_PROVIDER_ENV_KEYS: Readonly<Record<(typeof AUTO_PROVIDER_ORDER)[numbe
 
 const listeners = new Set<(config: FallbackConfig) => void>()
 const diskCache = new Map<string, { readonly mtimeMs: number; readonly config: FallbackConfig }>()
+const modelCooldowns = new Map<string, { readonly until: number; readonly reason: FallbackReason }>()
 
 export function resolveFallbackConfigDir(configDir?: string): string {
   if (configDir) return configDir
@@ -213,6 +225,44 @@ export function subscribeFallbackConfig(listener: (config: FallbackConfig) => vo
 
 export function resetFallbackCacheForTests(): void {
   diskCache.clear()
+  modelCooldowns.clear()
+}
+
+export function markModelCooldown(
+  modelKey: string,
+  reason: FallbackReason,
+  now: number = Date.now(),
+  durationMs?: number,
+): void {
+  if (reason !== "quota" && reason !== "rate-limit") return
+  const ttl = durationMs ?? (reason === "quota" ? DEFAULT_QUOTA_COOLDOWN_MS : DEFAULT_RATE_LIMIT_COOLDOWN_MS)
+  if (ttl <= 0) return
+  modelCooldowns.set(modelKey, { until: now + ttl, reason })
+}
+
+export function getModelCooldown(
+  modelKey: string,
+  now: number = Date.now(),
+): { readonly until: number; readonly remainingMs: number; readonly reason: FallbackReason } | undefined {
+  const entry = modelCooldowns.get(modelKey)
+  if (!entry) return undefined
+  if (entry.until <= now) {
+    modelCooldowns.delete(modelKey)
+    return undefined
+  }
+  return {
+    until: entry.until,
+    remainingMs: entry.until - now,
+    reason: entry.reason,
+  }
+}
+
+export function isModelOnCooldown(modelKey: string, now: number = Date.now()): boolean {
+  return getModelCooldown(modelKey, now) !== undefined
+}
+
+export function clearModelCooldowns(): void {
+  modelCooldowns.clear()
 }
 
 export function addFallbackModel(modelSpec: string, configDir?: string): { readonly added: boolean; readonly config: FallbackConfig } {
@@ -240,16 +290,46 @@ export function resetFallbackModels(configDir?: string): FallbackConfig {
 }
 
 /**
+ * Returns true if the error explicitly indicates a provider tokens-per-minute (TPM) limit.
+ */
+export function isTpmLimitError(cause: AIError): boolean {
+  const reason = cause.reason
+  const text = reason.body ? `${reason.message}\n${reason.body}` : reason.message
+  return TPM_LIMIT_TEXT.test(text)
+}
+
+/**
+ * Returns true if the error is caused by a provider TPM (tokens per minute) cap
+ * or HTTP 413 / Request too large rejection.
+ */
+export function isTpmOrRequestTooLargeError(cause: AIError): boolean {
+  const reason = cause.reason
+  if (reason._tag === "PayloadTooLarge" || reason.http?.status === 413) return true
+  const text = reason.body ? `${reason.message}\n${reason.body}` : reason.message
+  return TPM_OR_TOO_LARGE_TEXT.test(text)
+}
+
+/**
  * Classifies an AIError into a fallback trigger reason, or returns undefined if the failure
  * should NOT trigger provider fallback (e.g., auth error, content filter, invalid request, cert error).
  */
 export function classifyFallbackReason(cause: AIError): FallbackReason | undefined {
   const reason = cause.reason
   if (ModelRetry.isCertificateFailure(reason)) return undefined
+  if (reason._tag === "Authentication" || reason._tag === "ContentFilter" || reason._tag === "InvalidRequest") {
+    return undefined
+  }
 
   const text = reason.body ? `${reason.message}\n${reason.body}` : reason.message
-  if (reason._tag === "QuotaExceeded" || QUOTA_TEXT.test(text)) return "quota"
-  if (reason._tag === "RateLimit" || reason.http?.status === 429) return "rate-limit"
+  if (reason._tag === "QuotaExceeded" || reason.http?.status === 402 || QUOTA_TEXT.test(text)) return "quota"
+  if (isTpmOrRequestTooLargeError(cause)) return "tpm"
+  if (
+    reason._tag === "RateLimit" ||
+    reason.http?.status === 429 ||
+    (reason._tag === "Provider" && RATE_LIMIT_TEXT.test(text))
+  ) {
+    return "rate-limit"
+  }
   if (reason._tag === "Timeout") return "timeout"
   if (reason._tag === "Network") {
     if (reason.code !== undefined && TIMEOUT_NETWORK_CODES.has(reason.code)) return "timeout"
@@ -271,12 +351,16 @@ function hasProviderEnvKey(
   })
 }
 
+function isOpenRouterFreeModel(modelID: string): boolean {
+  return modelID.endsWith(":free") || modelID === "openrouter/free"
+}
+
 function isEligibleAutoModel(model: FallbackModelLike): boolean {
   if (model.type !== undefined && model.type !== "chat") return false
   if (model.status === "deprecated") return false
   if (model.capabilities?.tools !== true) return false
   if (model.providerID === "openrouter") {
-    if (!model.id.endsWith(":free")) return false
+    if (!isOpenRouterFreeModel(model.id)) return false
     if (model.limit?.output !== undefined && model.limit.output > 0 && model.limit.output < 1024) return false
     return true
   }
@@ -285,8 +369,11 @@ function isEligibleAutoModel(model: FallbackModelLike): boolean {
     return /^gemini/i.test(model.id)
   }
   if (model.providerID === "groq") {
-    if (/whisper|guard|orpheus|tts|allam/i.test(model.id)) return false
+    if (/whisper|guard|safeguard|orpheus|tts|allam/i.test(model.id)) return false
     return true
+  }
+  if (model.providerID === "opencode") {
+    return model.id.endsWith("-free") || model.id === "big-pickle"
   }
   return false
 }
@@ -295,17 +382,22 @@ function scoreAutoModel(model: FallbackModelLike): number {
   const id = model.id.toLowerCase()
   let score = 0
   if (model.providerID === "openrouter") {
-    if (id.includes("qwen") && id.includes("coder")) score += 50
-    else if (id.includes("deepseek")) score += 45
-    else if (id.includes("qwen")) score += 40
-    else if (id.includes("gemma-4")) score += 35
-    else if (id.includes("llama-3.3") || id.includes("llama-4")) score += 32
-    else if (id.includes("nemotron")) score += 28
-    else if (id.includes("mistral")) score += 25
+    if (id.includes("qwen") && id.includes("coder")) score += 60
+    else if (id.includes("deepseek")) score += 55
+    else if (id === "openrouter/free") score += 52
+    else if (id.includes("qwen")) score += 48
+    else if (id.includes("nemotron-3-ultra") || id.includes("nemotron-3.5-super") || id.includes("nemotron-3.5-lightning"))
+      score += 44
+    else if (id.includes("muse-ember") || id.includes("flint")) score += 40
+    else if (id.includes("llama-3.3") || id.includes("llama-4")) score += 38
+    else if (id.includes("nemotron")) score += 34
+    else if (id.includes("mistral")) score += 30
+    else if (id.includes("gemma-4-31b")) score += 28
+    else if (id.includes("gemma-4")) score += 24
     else if (id.includes("gemini")) score += 22
     const out = model.limit?.output ?? 0
     if (out > 0 && out <= OPENROUTER_FREE_MAX_TOKENS) score += 10
-    if (id.includes("1.7b") || id.includes("3b") || id.includes("mini")) score -= 10
+    if (id.includes("1.7b") || id.includes("3b") || id.includes("mini") || id.includes("toolcall")) score -= 10
   } else if (model.providerID === "google") {
     if (id === "gemini-2.5-flash") score += 60
     else if (id === "gemini-2.0-flash") score += 55
@@ -314,9 +406,22 @@ function scoreAutoModel(model: FallbackModelLike): number {
     else if (id.includes("pro")) score += 35
     else score += 20
   } else if (model.providerID === "groq") {
-    if (id.includes("llama-3.3-70b")) score += 60
-    else if (id.includes("qwen")) score += 50
-    else if (id.includes("llama-3.1-8b")) score += 40
+    // Prioritize higher-TPM Groq models ahead of narrow 7000-TPM qwen on-demand slots
+    if (id.includes("gpt-oss-120b")) score += 65
+    else if (id.includes("llama-3.3-70b")) score += 60
+    else if (id.includes("gpt-oss-20b")) score += 55
+    else if (id.includes("llama-3.1-8b")) score += 45
+    else if (id.includes("llama-4")) score += 42
+    else if (id.includes("qwen")) score += 30
+    else score += 25
+  } else if (model.providerID === "opencode") {
+    if (id.includes("deepseek")) score += 55
+    else if (id.includes("mimo")) score += 48
+    else if (id.includes("nemotron-3.5-lightning")) score += 45
+    else if (id.includes("hy4-flash")) score += 42
+    else if (id.includes("flint")) score += 40
+    else if (id.includes("muse-ember")) score += 38
+    else if (id === "big-pickle") score += 35
     else score += 25
   }
   return score
@@ -366,10 +471,10 @@ export function buildAutoFallbackChain(input: {
     return 0
   })
 
-  // Round-robin across providers so we maximize provider diversity within the 3-model budget.
+  // Round-robin across providers so we maximize provider diversity and retain backup slots.
   const chain: string[] = []
   const seen = new Set<string>()
-  for (let pass = 0; pass < 2; pass++) {
+  for (let pass = 0; pass < 3; pass++) {
     for (const providerID of orderedProviders) {
       const candidate = byProvider.get(providerID)?.[pass]
       if (!candidate) continue
@@ -416,9 +521,11 @@ export function selectNextFallbackModel(input: {
   readonly env?: Readonly<Record<string, string | undefined>>
   readonly connectedProviders?: ReadonlySet<string>
   readonly maxModels?: number
+  readonly now?: number
 }): { readonly providerID: string; readonly modelID: string; readonly key: string } | undefined {
   const maxModels = input.maxModels ?? MAX_FALLBACK_MODELS_PER_REQUEST
   if (input.attempted.size >= maxModels) return undefined
+  const now = input.now ?? Date.now()
   const chain = resolveFallbackChain({
     available: input.available,
     primary: input.primary,
@@ -429,6 +536,7 @@ export function selectNextFallbackModel(input: {
   })
   for (const key of chain) {
     if (input.attempted.has(key)) continue
+    if (isModelOnCooldown(key, now)) continue
     const parsed = parseModelSpec(key)
     if (!parsed) continue
     return { ...parsed, key }
@@ -437,13 +545,13 @@ export function selectNextFallbackModel(input: {
 }
 
 /**
- * Ensures OpenRouter :free fallback models never request > 8192 max_tokens,
+ * Ensures OpenRouter :free and openrouter/free fallback models never request > 8192 max_tokens,
  * avoiding OpenRouter credit-limit rejections on free tier accounts.
  */
 export function applySafeFallbackLimits<
   T extends { readonly ref: { readonly providerID: string; readonly id: string }; readonly limit: Model.Info["limit"] },
 >(resolved: T): T {
-  if (resolved.ref.providerID !== "openrouter" || !resolved.ref.id.endsWith(":free")) return resolved
+  if (resolved.ref.providerID !== "openrouter" || !isOpenRouterFreeModel(resolved.ref.id)) return resolved
   const currentOut = resolved.limit.output
   const safeOut = currentOut > 0 ? Math.min(currentOut, OPENROUTER_FREE_MAX_TOKENS) : OPENROUTER_FREE_MAX_TOKENS
   if (safeOut === currentOut) return resolved

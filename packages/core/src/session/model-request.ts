@@ -35,6 +35,12 @@ import { App } from "../app.js"
 import { getCoreDirectExecutionBlock } from "../mitsu/agent-config.js"
 import { getLanguageSystemPromptBlock } from "../mitsu/i18n.js"
 import {
+  applyCompactPayload,
+  estimatePayloadTokens,
+  filterToolsForMode,
+  getTightTpmInputBudget,
+} from "../mitsu/tool-scoping.js"
+import {
   isOpencodeGatewayUrl,
   isOutdatedOpenCodeVersionError,
   refreshUpstreamProtocolVersion,
@@ -107,6 +113,8 @@ export interface Input {
   readonly webSocket?: "session"
   /** Prompt size, measured by the provider or estimated. The default output limit leaves room for it. */
   readonly inputTokens?: { readonly measured: number; readonly estimated: number }
+  /** Forces adaptive compact payload mode (strips optional auto-context and shortens tool schemas). */
+  readonly compact?: boolean
 }
 
 /** The default output limit: the catalog limit, fitted to the room the prompt leaves in the context window. */
@@ -538,6 +546,62 @@ export const layer = Layer.effect(
       ) as GenerationOptionsFields
       const native = Object.fromEntries(entries.filter(([k]) => !Object.hasOwn(GenerationOptions.fields, k)))
       const affinity = SessionAffinity.get(session)
+      const preparedMessages = boundMedia(
+        unsupportedParts(
+          (() => {
+            // Strip the stored metadata hooks could read, so it never reaches the provider.
+            const cleaned = (converted ? shaped.messages.map(SessionHookMessage.fromHook) : input.messages).map(
+              (message) => {
+                const { metadata, ...rest } = message
+                return metadata === undefined ? message : Message.make(rest)
+              },
+            )
+            return kind === "primary"
+              ? pruneModelMessages(cleaned, { workspaceRoot: session.location.directory }).messages
+              : cleaned
+          })(),
+          model.capabilities,
+          model.model.provider,
+          model.model.api.name,
+        ),
+        mediaLimits?.bounds(session.id, model),
+      )
+      const recentUserText = (() => {
+        for (let i = preparedMessages.length - 1; i >= 0; i--) {
+          const msg = preparedMessages[i]
+          if (msg?.role !== "user") continue
+          const text = msg.content
+            .flatMap((part) => (part.type === "text" ? [part.text] : []))
+            .join("\n")
+            .trim()
+          if (text) return text
+        }
+        return undefined
+      })()
+      const scopedTools =
+        kind === "primary"
+          ? filterToolsForMode(
+              Array.from(hooked, ([name, t]) => ({ ...t, name })),
+              { agentID: input.agent, recentUserText },
+            )
+          : Array.from(hooked, ([name, t]) => ({ ...t, name }))
+      const tpmBudget = kind === "primary" ? getTightTpmInputBudget(model.ref.providerID, model.ref.id) : undefined
+      const needsCompact =
+        kind === "primary" &&
+        (input.compact === true ||
+          (tpmBudget !== undefined &&
+            estimatePayloadTokens({ system, messages: preparedMessages, tools: scopedTools }) > tpmBudget))
+      const compactedPayload = needsCompact
+        ? applyCompactPayload({
+            system,
+            messages: preparedMessages,
+            tools: scopedTools,
+            agentID: input.agent,
+            targetTokens: tpmBudget ?? 4_800,
+          })
+        : undefined
+      const finalSystem = compactedPayload ? compactedPayload.system : system
+      const finalTools = compactedPayload ? compactedPayload.tools : scopedTools
       const base = ai.request({
         model: model.model,
         http: {
@@ -557,28 +621,9 @@ export const layer = Layer.effect(
         // TODO: Persist cache lineage so nested forks reuse the root session's cache key.
         affinity: /^ses_[0-9a-f]{64}$/.test(affinity) ? affinity.slice(4) : affinity,
         cache: model.cache?.ttl === undefined ? undefined : { ttl: model.cache.ttl },
-        system,
-        messages: boundMedia(
-          unsupportedParts(
-            (() => {
-              // Strip the stored metadata hooks could read, so it never reaches the provider.
-              const cleaned = (converted ? shaped.messages.map(SessionHookMessage.fromHook) : input.messages).map(
-                (message) => {
-                  const { metadata, ...rest } = message
-                  return metadata === undefined ? message : Message.make(rest)
-                },
-              )
-              return kind === "primary"
-                ? pruneModelMessages(cleaned, { workspaceRoot: session.location.directory }).messages
-                : cleaned
-            })(),
-            model.capabilities,
-            model.model.provider,
-            model.model.api.name,
-          ),
-          mediaLimits?.bounds(session.id, model),
-        ),
-        tools: Array.from(hooked, ([name, t]) => ({ ...t, name })),
+        system: finalSystem,
+        messages: preparedMessages,
+        tools: finalTools,
         toolChoice: input.toolChoice,
         ...generation,
         native: Object.keys(native).length === 0 ? undefined : native,

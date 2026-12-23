@@ -47,6 +47,10 @@ import {
   formatExhaustedFallbackError,
   formatFallbackNotice,
   formatModelKey,
+  getModelCooldown,
+  isTpmLimitError,
+  isTpmOrRequestTooLargeError,
+  markModelCooldown,
   selectNextFallbackModel,
   type FallbackAttemptFailure,
 } from "../../mitsu/fallback.js"
@@ -62,6 +66,30 @@ const MAX_STEPS_PROMPT =
 
 const CONTINUE_AFTER_OUTPUT_LIMIT =
   "Your last response hit the output token limit (stop reason: length). Do not apologize, recap, or repeat yourself. Break the remaining work into smaller pieces."
+
+/**
+ * Returns true only when the session has more than one user exchange (or a completed
+ * assistant turn prior to the latest user message) since the last compaction checkpoint.
+ * Prevents dead-end overflow compaction on fresh / single-exchange sessions.
+ */
+function hasCompactableHistory(messages: ReadonlyArray<SessionMessage.Info>): boolean {
+  let start = 0
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const msg = messages[i]
+    if (msg?.type === "compaction" && msg.status === "completed") {
+      start = i + 1
+      break
+    }
+  }
+  let userCount = 0
+  let assistantCount = 0
+  for (let i = start; i < messages.length; i++) {
+    const msg = messages[i]
+    if (msg?.type === "user") userCount++
+    else if (msg?.type === "assistant") assistantCount++
+  }
+  return userCount >= 2 || assistantCount >= 1
+}
 
 type DrainInput = Parameters<Interface["drain"]>[0]
 
@@ -319,9 +347,11 @@ const layer = Layer.effect(
       let assistantMessageID = SessionMessage.ID.create()
       let retry = yield* SessionRunnerRetry.make(bus, sessionID)
       const primaryRef = first.model.ref
-      const attemptedModels = new Set<string>([formatModelKey(primaryRef.providerID, primaryRef.id)])
+      const primaryKey = formatModelKey(primaryRef.providerID, primaryRef.id)
+      const attemptedModels = new Set<string>([primaryKey])
       const fallbackFailures: FallbackAttemptFailure[] = []
       let activeFallbackModel: SessionRunnerModel.Resolved | undefined
+      let compactPayload = false
       let initial: SessionContext.Loaded | undefined = first
       let recoverOverflow = true
       let mediaRecoveries = MAX_MEDIA_RECOVERIES
@@ -329,6 +359,53 @@ const layer = Layer.effect(
       let recoverContinuation = true
       let retryAttempt: number | undefined
       let compactedSinceStep = false
+
+      // If the primary model is currently on cooldown from a recent quota/rate-limit failure,
+      // route directly to the first healthy fallback model instead of hitting the exhausted slot again.
+      const primaryCooldown = getModelCooldown(primaryKey)
+      if (primaryCooldown !== undefined) {
+        const available = yield* context.availableModels()
+        const candidate = selectNextFallbackModel({
+          available,
+          primary: { providerID: primaryRef.providerID, id: primaryRef.id },
+          attempted: attemptedModels,
+        })
+        if (candidate) {
+          const ref = Model.Ref.make({
+            providerID: Provider.ID.make(candidate.providerID),
+            id: Model.ID.make(candidate.modelID),
+          })
+          const resolved = yield* context
+            .resolveModel({ ...first.session, model: ref }, { kind: "primary", agent: first.agent.id })
+            .pipe(Effect.result)
+          if (resolved._tag === "Success") {
+            const resolvedNext = applySafeFallbackLimits(resolved.success)
+            attemptedModels.add(candidate.key)
+            activeFallbackModel = resolvedNext
+            const nextKey = formatModelKey(resolvedNext.ref.providerID, resolvedNext.ref.id)
+            const notice = formatFallbackNotice(nextKey, primaryCooldown.reason)
+            yield* Effect.logWarning("primary model on cooldown; routing directly to fallback", {
+              sessionID,
+              from: primaryKey,
+              to: nextKey,
+              reason: primaryCooldown.reason,
+              remainingMs: primaryCooldown.remainingMs,
+            })
+            yield* bus.publish(SessionEvent.Synthetic, {
+              sessionID,
+              text: notice,
+              description: notice,
+              metadata: {
+                notice: "mitsu.fallback",
+                mitsuNotice: true,
+                from: primaryKey,
+                to: nextKey,
+                reason: primaryCooldown.reason,
+              },
+            })
+          }
+        }
+      }
       while (true) {
         // Reuse boundary preparation once; retries refresh context without delivering more input.
         const loadedRaw =
@@ -388,6 +465,7 @@ const layer = Layer.effect(
               : transcript.messages,
             webSocket: "session",
             inputTokens: estimate,
+            ...(compactPayload ? { compact: true } : {}),
           })
           .pipe(
             // The hook event holds every message from before images are bounded, screenshots included, and is a separate
@@ -432,12 +510,19 @@ const layer = Layer.effect(
               }),
             recoverContinuation,
             recoverOverflow: Effect.suspend(() =>
-              recoverOverflow
+              recoverOverflow && hasCompactableHistory(loaded.messages)
                 ? compaction
                     .compact({ reason: "overflow", context: loaded, estimate })
                     .pipe(Effect.map((result) => result.status === "completed"))
                 : Effect.succeed(false),
             ),
+            canCompactPayload: (failure) =>
+              Effect.sync(
+                () =>
+                  !compactPayload &&
+                  (isTpmLimitError(failure) ||
+                    (isTpmOrRequestTooLargeError(failure) && !hasCompactableHistory(loaded.messages))),
+              ),
             recoverMedia: (failure, request) =>
               Effect.sync(() => {
                 if (mediaRecoveries <= 0) return false
@@ -467,9 +552,12 @@ const layer = Layer.effect(
                 )
               }),
             formatFinalError: (error, cause) => {
-              if (fallbackFailures.length === 0) return error
               const reason = classifyFallbackReason(cause) ?? "unavailable"
               const currentKey = formatModelKey(loaded.model.ref.providerID, loaded.model.ref.id)
+              if (reason === "quota" || reason === "rate-limit") {
+                markModelCooldown(currentKey, reason)
+              }
+              if (fallbackFailures.length === 0) return error
               return {
                 ...error,
                 message: formatExhaustedFallbackError([
@@ -509,6 +597,7 @@ const layer = Layer.effect(
           }),
           Fallback: Effect.fn("SessionRunner.fallback")(function* (outcome) {
             const failedKey = formatModelKey(loaded.model.ref.providerID, loaded.model.ref.id)
+            markModelCooldown(failedKey, outcome.reason)
             fallbackFailures.push({
               model: failedKey,
               reason: outcome.reason,
@@ -582,6 +671,7 @@ const layer = Layer.effect(
               },
             })
             activeFallbackModel = resolvedNext
+            compactPayload = false
             assistantMessageID = SessionMessage.ID.create()
             retry = yield* SessionRunnerRetry.make(bus, sessionID)
             initial = { ...loaded, model: resolvedNext }
@@ -616,6 +706,10 @@ const layer = Layer.effect(
             if (outcome.needsContinuation) return true
             yield* bus.publish(SessionEvent.Synthetic, { sessionID, text: CONTINUE_AFTER_OUTPUT_LIMIT })
             assistantMessageID = SessionMessage.ID.create()
+          }),
+          CompactPayload: Effect.fnUntraced(function* () {
+            compactPayload = true
+            initial = loaded
           }),
           Compacted: Effect.fnUntraced(function* () {
             recoverOverflow = false

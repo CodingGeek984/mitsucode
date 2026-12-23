@@ -220,7 +220,12 @@ const layer = Layer.effect(
         agents: codeModeAgents,
         ...(full && replFlag ? { repl: true, ...(session.parentID !== undefined ? { subagent: true } : {}) } : {}),
       }
-      const available = modelTools({ model: policyModel, websearch: hasWebSearch, fullCodeMode: mode.full })
+      const available = modelTools({
+        model: policyModel,
+        websearch: hasWebSearch,
+        fullCodeMode: mode.full,
+        agentID: agent.id,
+      })
       const delegate =
         !Permission.Policy.isActionDenied(policy, "subagent") &&
         (yield* SubagentDepth.reached(session, store, config)) === undefined
@@ -260,7 +265,8 @@ const layer = Layer.effect(
         ? yield* Effect.tryPromise({
             try: async () => {
               const mod = await import("../mitsu/symbol-map.js")
-              return mod.buildSymbolMapInstructions(location.directory)
+              // Keep auto-injected symbol map lean (<= 700 tokens) so clean Vibe-Build requests stay well under tight TPM limits.
+              return mod.buildSymbolMapInstructions(location.directory, 700)
             },
             catch: () => Instructions.empty,
           }).pipe(Effect.orElseSucceed(() => Instructions.empty))

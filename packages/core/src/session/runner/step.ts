@@ -17,7 +17,12 @@ import { SessionModelRequest } from "../model-request.js"
 import { SessionSchema } from "../schema.js"
 import { legacyNames, toSessionError } from "../to-session-error.js"
 import { SessionUsage } from "../usage.js"
-import { classifyFallbackReason, type FallbackReason } from "../../mitsu/fallback.js"
+import {
+  classifyFallbackReason,
+  isTpmLimitError,
+  isTpmOrRequestTooLargeError,
+  type FallbackReason,
+} from "../../mitsu/fallback.js"
 import { SessionRunnerModel } from "./model.js"
 import { createStreamEventPublisher } from "./publish-stream-event.js"
 import { SessionRunnerRetry } from "./retry.js"
@@ -35,6 +40,7 @@ export type Outcome = Data.TaggedEnum<{
     readonly reason: FallbackReason
   }
   RecoverFull: {}
+  CompactPayload: {}
   Compacted: {}
   TrimMedia: {}
   RequireSignature: {}
@@ -69,6 +75,8 @@ interface Input {
   readonly lastStep?: boolean
   /** The runner owns compaction policy; the attempt invokes it only before durable output. */
   readonly recoverOverflow: Effect.Effect<boolean>
+  /** Retries with adaptive compact payload (stripped auto-context and compact tool schemas) on TPM / 413 errors. */
+  readonly canCompactPayload?: (failure: AIError) => Effect.Effect<boolean>
   /** Tightens learned media bounds after a media-limit or payload-too-large rejection before durable output. */
   readonly recoverMedia?: (failure: AIError, request: LLMRequest) => Effect.Effect<boolean>
   /** Records that the route rejects empty thinking signatures, so the retry drops unsigned thinking. */
@@ -281,7 +289,24 @@ export const make = Effect.gen(function* () {
         if (
           !recorded.outputStarted &&
           streamFailure instanceof AIError &&
+          isTpmOrRequestTooLargeError(streamFailure) &&
+          input.canCompactPayload !== undefined &&
+          (yield* restore(input.canCompactPayload(streamFailure)))
+        ) {
+          yield* Effect.logWarning("provider rejected request due to TPM/size limit; retrying with compact payload", {
+            sessionID: input.sessionID,
+            model: input.model.ref,
+            kind: legacyNames(streamFailure.reason).kind,
+            message: streamFailure.message,
+          })
+          return Outcome.CompactPayload()
+        }
+
+        if (
+          !recorded.outputStarted &&
+          streamFailure instanceof AIError &&
           (streamFailure.reason._tag === "ContextOverflow" || streamFailure.reason._tag === "PayloadTooLarge") &&
+          !isTpmLimitError(streamFailure) &&
           (yield* restore(input.recoverOverflow))
         ) {
           yield* Effect.logWarning("provider rejected the request as too long; compacting", {
