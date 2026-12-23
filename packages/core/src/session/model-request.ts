@@ -36,9 +36,9 @@ import { getCoreDirectExecutionBlock } from "../mitsu/agent-config.js"
 import { getLanguageSystemPromptBlock } from "../mitsu/i18n.js"
 import {
   applyCompactPayload,
-  estimatePayloadTokens,
   filterToolsForMode,
   getTightTpmInputBudget,
+  type CompactPayloadLevel,
 } from "../mitsu/tool-scoping.js"
 import {
   isOpencodeGatewayUrl,
@@ -113,8 +113,8 @@ export interface Input {
   readonly webSocket?: "session"
   /** Prompt size, measured by the provider or estimated. The default output limit leaves room for it. */
   readonly inputTokens?: { readonly measured: number; readonly estimated: number }
-  /** Forces adaptive compact payload mode (strips optional auto-context and shortens tool schemas). */
-  readonly compact?: boolean
+  /** Forces adaptive compact payload mode (`compact` or `ultra`). */
+  readonly compact?: CompactPayloadLevel | boolean
 }
 
 /** The default output limit: the catalog limit, fitted to the room the prompt leaves in the context window. */
@@ -586,20 +586,27 @@ export const layer = Layer.effect(
             )
           : Array.from(hooked, ([name, t]) => ({ ...t, name }))
       const tpmBudget = kind === "primary" ? getTightTpmInputBudget(model.ref.providerID, model.ref.id) : undefined
-      const needsCompact =
-        kind === "primary" &&
-        (input.compact === true ||
-          (tpmBudget !== undefined &&
-            estimatePayloadTokens({ system, messages: preparedMessages, tools: scopedTools }) > tpmBudget))
-      const compactedPayload = needsCompact
-        ? applyCompactPayload({
-            system,
-            messages: preparedMessages,
-            tools: scopedTools,
-            agentID: input.agent,
-            targetTokens: tpmBudget ?? 4_800,
-          })
-        : undefined
+      const requestedCompact: CompactPayloadLevel =
+        input.compact === true ? "compact" : input.compact === false || input.compact === undefined ? "none" : input.compact
+      const effectiveCompact: CompactPayloadLevel =
+        kind !== "primary"
+          ? "none"
+          : requestedCompact !== "none"
+            ? requestedCompact
+            : tpmBudget !== undefined
+              ? "compact"
+              : "none"
+      const compactedPayload =
+        effectiveCompact !== "none"
+          ? applyCompactPayload({
+              system,
+              messages: preparedMessages,
+              tools: scopedTools,
+              agentID: input.agent,
+              targetTokens: tpmBudget ?? 4_200,
+              level: effectiveCompact,
+            })
+          : undefined
       const finalSystem = compactedPayload ? compactedPayload.system : system
       const finalTools = compactedPayload ? compactedPayload.tools : scopedTools
       const base = ai.request({

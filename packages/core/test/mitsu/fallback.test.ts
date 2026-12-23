@@ -527,9 +527,32 @@ describe("mitsu/fallback unit", () => {
       targetTokens: 4_500,
     })
     expect(compacted.compacted).toBe(true)
-    expect(compacted.estimatedTokens).toBeLessThanOrEqual(4_500)
+    expect(compacted.estimatedTokens).toBeLessThan(4_500)
+    const compactSysTokens = estimatePayloadTokens({ system: compacted.system, tools: [] })
+    expect(compactSysTokens).toBeLessThanOrEqual(600)
+    expect(compacted.tools.map((t) => t.name).sort()).toEqual(["edit", "glob", "grep", "read", "shell", "write"])
     expect(compacted.system.some((p) => p.text.includes("# Workspace Symbol Map"))).toBe(false)
     expect(compacted.system.some((p) => p.text.includes("[LANGUAGE_POLICY]"))).toBe(true)
+
+    // Ultra-compact mode drops heavy tool schemas completely
+    const ultra = applyCompactPayload({
+      system: bloatedSystem,
+      tools: vibeTools,
+      agentID: "build",
+      level: "ultra",
+    })
+    expect(ultra.tools).toEqual([])
+    expect(ultra.estimatedTokens).toBeLessThan(400)
+
+    // ITPM variant is also recognized as TPM error
+    const groqItpm = new AIError({
+      reason: new AIError.PayloadTooLarge({
+        message: "Request too large for model `qwen/qwen3.8-27b` on ITPM: Limit 7000, Requested 10540",
+        http: new HttpContext({ url: "https://api.groq.com/openai/v1/chat/completions", status: 413, headers: {} }),
+      }),
+    })
+    expect(isTpmLimitError(groqItpm)).toBe(true)
+    expect(classifyFallbackReason(groqItpm)).toBe("tpm")
   })
 })
 

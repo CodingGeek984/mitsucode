@@ -37,21 +37,32 @@ export const VIBE_BUILD_CORE_TOOLS: ReadonlySet<string> = new Set([
 ])
 
 /**
- * Minimal essential dev tools used when compact payload mode is active
+ * Minimal essential dev tools used when lowTpmMode / compact payload mode is active
  * for low-TPM providers (e.g. Groq on_demand 7000 TPM).
  */
 export const COMPACT_CORE_DEV_TOOLS: ReadonlySet<string> = new Set([
+  "bash",
+  "shell",
   "read",
   "edit",
-  "multi_edit",
   "write",
-  "patch",
   "glob",
   "grep",
-  "shell",
-  "question",
-  "todowrite",
 ])
+
+export type CompactPayloadLevel = "none" | "compact" | "ultra"
+
+const LOW_TPM_MAX_SYSTEM_CHARS = 2_400 // <= 600 tokens
+const ULTRA_COMPACT_MAX_SYSTEM_CHARS = 1_100 // <= 275 tokens
+
+const LOW_TPM_BASE_SYSTEM = [
+  "You are MitsuCode, a local terminal AI agent for rapid software development and code security auditing.",
+  "Never call yourself OpenCode. Respond directly, concisely, and accurately in the user's language.",
+  "Use the provided tools for file reads/edits, searches, and shell commands; keep diffs surgical and secure-by-default.",
+].join("\n")
+
+const ULTRA_COMPACT_BASE_SYSTEM =
+  "You are MitsuCode, a concise local terminal AI coding agent. Reply directly in the user's language."
 
 /**
  * Explicit security / pentest / AppSec tool names that must NOT be mixed into
@@ -173,11 +184,15 @@ export function getTightTpmInputBudget(providerID: string, modelID: string): num
   const m = modelID.trim().toLowerCase()
   if (p === "groq") {
     // Groq on-demand qwen models have a tight 6000-7000 TPM cap
-    if (m.includes("qwen")) return 4_500
+    if (m.includes("qwen")) return 3_800
     // Other Groq on-demand models (llama / gpt-oss) have 6000-12000 TPM caps on free tier
-    return 5_200
+    return 4_400
   }
   return undefined
+}
+
+export function isLowTpmProvider(providerID: string, modelID: string): boolean {
+  return getTightTpmInputBudget(providerID, modelID) !== undefined
 }
 
 /**
@@ -242,37 +257,14 @@ export function compactToolDefinition(tool: ToolDefinition, descLimit = 120, par
   }
 }
 
-const OPTIONAL_AUTO_CONTEXT_MARKERS = [
-  "# Workspace Symbol Map (/map",
-  "# Project Context (MITSU.md)",
-  "## Namespaces\n\nA namespace is not a tool.",
-  "Code Mode catalog",
-]
-
-function stripOptionalAutoContext(text: string): string {
-  // Remove embedded symbol-map or verbose auto-context sections if concatenated inside a system part
-  let result = text
-  const symbolMapIdx = result.indexOf("# Workspace Symbol Map (/map")
-  if (symbolMapIdx !== -1) {
-    const before = result.slice(0, symbolMapIdx).trimEnd()
-    // Symbol map is a top-level section; drop until next top-level heading or end
-    const rest = result.slice(symbolMapIdx + 28)
-    const nextHeading = rest.search(/\n# [A-Z]/)
-    const after = nextHeading === -1 ? "" : rest.slice(nextHeading)
-    result = [before, after].filter(Boolean).join("\n\n").trim()
-  }
-  return result
-}
-
-function isPureOptionalContextPart(text: string): boolean {
-  const trimmed = text.trim()
-  if (!trimmed) return true
-  return OPTIONAL_AUTO_CONTEXT_MARKERS.some((marker) => trimmed.startsWith(marker))
-}
-
 /**
- * Applies adaptive compact payload mode to system parts and tool definitions
- * so requests reliably fit within tight provider TPM caps (e.g. Groq 7000 TPM).
+ * Applies adaptive compact payload mode (`compact` or `ultra`) to system parts and tool definitions
+ * so requests physically cannot exceed tight provider TPM caps (e.g. Groq 7000 TPM).
+ *
+ * - `compact` (lowTpmMode): compact system prompt <= 600 tokens, minimal core dev tools
+ *   (bash/shell, read, edit, write, glob, grep) with 1-line tool & parameter descriptions.
+ * - `ultra`: minimal system prompt <= 275 tokens and no heavy tool schemas (`tools: []`),
+ *   used as a 1-shot retry if a provider still rejects with TPM/413.
  */
 export function applyCompactPayload(input: {
   readonly system: ReadonlyArray<SystemPart>
@@ -280,66 +272,70 @@ export function applyCompactPayload(input: {
   readonly tools: ReadonlyArray<ToolDefinition>
   readonly agentID?: string
   readonly targetTokens?: number
+  readonly level?: Exclude<CompactPayloadLevel, "none">
 }): {
   readonly system: Array<SystemPart>
   readonly tools: Array<ToolDefinition>
   readonly estimatedTokens: number
   readonly compacted: boolean
+  readonly level: Exclude<CompactPayloadLevel, "none">
 } {
-  const targetTokens = input.targetTokens ?? 4_800
+  const level = input.level ?? "compact"
+  const targetTokens = input.targetTokens ?? (level === "ultra" ? 1_500 : 4_200)
 
-  // Step 1: Drop optional auto-context parts (e.g. /map symbol map, verbose MITSU.md, codemode catalog)
-  let system: SystemPart[] = input.system
-    .filter((part) => !isPureOptionalContextPart(part.text))
-    .map((part) => {
-      const stripped = stripOptionalAutoContext(part.text)
-      return stripped === part.text ? part : { ...part, text: stripped }
-    })
-    .filter((part) => part.text.trim().length > 0)
+  const languagePolicy = input.system.find((part) => part.text.includes("[LANGUAGE_POLICY]"))
+  const modeHint = isSecurityAgent(input.agentID)
+    ? `Active mode: ${input.agentID} (AppSec / read-only unless explicitly authorized).`
+    : "Active mode: Vibe-Build."
 
-  // Step 2: Compact tool descriptions and parameter schemas
-  let tools: ToolDefinition[] = input.tools.map((tool) => compactToolDefinition(tool, 120, 56))
+  if (level === "ultra") {
+    const ultraParts: SystemPart[] = [{ type: "text", text: `${ULTRA_COMPACT_BASE_SYSTEM}\n${modeHint}` }]
+    if (languagePolicy) {
+      ultraParts.push({
+        ...languagePolicy,
+        text: compactText(languagePolicy.text, 280),
+      })
+    }
+    const bounded = boundSystemParts(ultraParts, ULTRA_COMPACT_MAX_SYSTEM_CHARS)
+    const estimatedTokens = estimatePayloadTokens({ system: bounded, messages: input.messages, tools: [] })
+    return { system: bounded, tools: [], estimatedTokens, compacted: true, level }
+  }
+
+  // `compact` (lowTpmMode): strict <= 600 token system prompt (drops AGENTS.md, /map, MITSU.md, codemode catalog)
+  const compactSystemParts: SystemPart[] = [{ type: "text", text: `${LOW_TPM_BASE_SYSTEM}\n${modeHint}` }]
+  if (languagePolicy) {
+    compactSystemParts.push(languagePolicy)
+  }
+  const system = boundSystemParts(compactSystemParts, LOW_TPM_MAX_SYSTEM_CHARS)
+
+  // Narrow tools to minimal core dev subset in Vibe-Build and shorten every description to 1 short line
+  const filteredTools = isVibeBuildAgent(input.agentID)
+    ? input.tools.filter((tool) => COMPACT_CORE_DEV_TOOLS.has(tool.name))
+    : input.tools.slice(0, 8)
+  let tools: ToolDefinition[] = filteredTools.map((tool) => compactToolDefinition(tool, 72, 36))
 
   let estimatedTokens = estimatePayloadTokens({ system, messages: input.messages, tools })
-  if (estimatedTokens <= targetTokens) {
-    return { system, tools, estimatedTokens, compacted: true }
-  }
-
-  // Step 3: If still above target in Vibe-Build, narrow to essential core dev tools with ultra-compact descriptions
-  if (isVibeBuildAgent(input.agentID)) {
-    tools = tools
-      .filter((tool) => COMPACT_CORE_DEV_TOOLS.has(tool.name))
-      .map((tool) => compactToolDefinition(tool, 72, 36))
+  if (estimatedTokens > targetTokens) {
+    tools = filteredTools.map((tool) => compactToolDefinition(tool, 48, 24))
     estimatedTokens = estimatePayloadTokens({ system, messages: input.messages, tools })
-    if (estimatedTokens <= targetTokens) {
-      return { system, tools, estimatedTokens, compacted: true }
-    }
   }
 
-  // Step 4: Trim overly long non-primary system parts while preserving core identity + language policy
-  const maxSystemChars = Math.max(2_400, targetTokens * 2)
-  let systemChars = 0
-  const trimmedSystem: SystemPart[] = []
-  for (const part of system) {
-    const isPolicy =
-      part.text.includes("[LANGUAGE_POLICY]") || part.text.includes("[DIRECT_EXECUTION_DIRECTIVE]")
-    if (isPolicy) {
-      trimmedSystem.push(part)
-      systemChars += part.text.length
-      continue
-    }
-    const remaining = maxSystemChars - systemChars
-    if (remaining <= 0) continue
+  return { system, tools, estimatedTokens, compacted: true, level }
+}
+
+function boundSystemParts(parts: ReadonlyArray<SystemPart>, maxChars: number): Array<SystemPart> {
+  const out: SystemPart[] = []
+  let used = 0
+  for (const part of parts) {
+    const remaining = maxChars - used
+    if (remaining <= 0) break
     if (part.text.length <= remaining) {
-      trimmedSystem.push(part)
-      systemChars += part.text.length
+      out.push(part)
+      used += part.text.length
     } else {
-      trimmedSystem.push({ ...part, text: `${part.text.slice(0, Math.max(200, remaining - 32)).trimEnd()}\n[...trimmed for TPM limit]` })
-      systemChars = maxSystemChars
+      out.push({ ...part, text: compactText(part.text, remaining) })
+      used = maxChars
     }
   }
-  system = trimmedSystem
-  estimatedTokens = estimatePayloadTokens({ system, messages: input.messages, tools })
-
-  return { system, tools, estimatedTokens, compacted: true }
+  return out
 }

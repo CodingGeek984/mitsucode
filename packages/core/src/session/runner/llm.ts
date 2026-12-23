@@ -54,6 +54,7 @@ import {
   selectNextFallbackModel,
   type FallbackAttemptFailure,
 } from "../../mitsu/fallback.js"
+import { isLowTpmProvider, type CompactPayloadLevel } from "../../mitsu/tool-scoping.js"
 import { PersistentPty } from "../../persistent-pty/index.js"
 import { ToolOutput } from "../../tool-output.js"
 import { Plugin } from "../../plugin.js"
@@ -81,10 +82,11 @@ function hasCompactableHistory(messages: ReadonlyArray<SessionMessage.Info>): bo
       break
     }
   }
+  const active = messages.slice(start)
+  if (active.length < 3) return false
   let userCount = 0
   let assistantCount = 0
-  for (let i = start; i < messages.length; i++) {
-    const msg = messages[i]
+  for (const msg of active) {
     if (msg?.type === "user") userCount++
     else if (msg?.type === "assistant") assistantCount++
   }
@@ -351,7 +353,7 @@ const layer = Layer.effect(
       const attemptedModels = new Set<string>([primaryKey])
       const fallbackFailures: FallbackAttemptFailure[] = []
       let activeFallbackModel: SessionRunnerModel.Resolved | undefined
-      let compactPayload = false
+      let compactLevel: CompactPayloadLevel = isLowTpmProvider(primaryRef.providerID, primaryRef.id) ? "compact" : "none"
       let initial: SessionContext.Loaded | undefined = first
       let recoverOverflow = true
       let mediaRecoveries = MAX_MEDIA_RECOVERIES
@@ -382,6 +384,7 @@ const layer = Layer.effect(
             const resolvedNext = applySafeFallbackLimits(resolved.success)
             attemptedModels.add(candidate.key)
             activeFallbackModel = resolvedNext
+            compactLevel = isLowTpmProvider(resolvedNext.ref.providerID, resolvedNext.ref.id) ? "compact" : "none"
             const nextKey = formatModelKey(resolvedNext.ref.providerID, resolvedNext.ref.id)
             const notice = formatFallbackNotice(nextKey, primaryCooldown.reason)
             yield* Effect.logWarning("primary model on cooldown; routing directly to fallback", {
@@ -465,7 +468,7 @@ const layer = Layer.effect(
               : transcript.messages,
             webSocket: "session",
             inputTokens: estimate,
-            ...(compactPayload ? { compact: true } : {}),
+            ...(compactLevel !== "none" ? { compact: compactLevel } : {}),
           })
           .pipe(
             // The hook event holds every message from before images are bounded, screenshots included, and is a separate
@@ -519,7 +522,7 @@ const layer = Layer.effect(
             canCompactPayload: (failure) =>
               Effect.sync(
                 () =>
-                  !compactPayload &&
+                  compactLevel !== "ultra" &&
                   (isTpmLimitError(failure) ||
                     (isTpmOrRequestTooLargeError(failure) && !hasCompactableHistory(loaded.messages))),
               ),
@@ -671,7 +674,7 @@ const layer = Layer.effect(
               },
             })
             activeFallbackModel = resolvedNext
-            compactPayload = false
+            compactLevel = isLowTpmProvider(resolvedNext.ref.providerID, resolvedNext.ref.id) ? "compact" : "none"
             assistantMessageID = SessionMessage.ID.create()
             retry = yield* SessionRunnerRetry.make(bus, sessionID)
             initial = { ...loaded, model: resolvedNext }
@@ -708,7 +711,7 @@ const layer = Layer.effect(
             assistantMessageID = SessionMessage.ID.create()
           }),
           CompactPayload: Effect.fnUntraced(function* () {
-            compactPayload = true
+            compactLevel = compactLevel === "none" ? "compact" : "ultra"
             initial = loaded
           }),
           Compacted: Effect.fnUntraced(function* () {

@@ -37,6 +37,7 @@ import { SessionRecentText } from "./recent-text.js"
 import { SessionStore } from "./store.js"
 import { contentFilterError, toSessionError } from "./to-session-error.js"
 import { SessionUsage } from "./usage.js"
+import { isTpmLimitError } from "../mitsu/fallback.js"
 
 export type Settings = {
   auto: boolean
@@ -707,6 +708,7 @@ export const layer = Layer.effect(
         const cause = attempt.failure
         if (!(cause instanceof AIError)) return yield* Effect.fail(cause)
         const error = toSessionError(cause)
+        if (isTpmLimitError(cause)) return yield* Effect.fail<Failure>({ error })
         const tooLarge = cause.reason._tag === "PayloadTooLarge"
 
         if (

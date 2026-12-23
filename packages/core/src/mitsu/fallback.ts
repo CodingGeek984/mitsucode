@@ -53,10 +53,10 @@ export const DEFAULT_FALLBACK_CONFIG: FallbackConfig = {
 const QUOTA_TEXT =
   /free usage limit reached|used today['’]?s free messages|requires more credits|insufficient[-_\s]?(?:quota|balance)|(?<!token_)quota/i
 
-const TPM_LIMIT_TEXT = /tokens per minute|\bTPM\b/i
+const TPM_LIMIT_TEXT = /tokens per minute|\bI?TPM\b/i
 
 const TPM_OR_TOO_LARGE_TEXT =
-  /tokens per minute|\bTPM\b|request too large|request entity too large|payload too large/i
+  /tokens per minute|\bI?TPM\b|request too large|request entity too large|payload too large/i
 
 const RATE_LIMIT_TEXT =
   /rate[-_\s]?limit|too many requests|temporarily rate[-_\s]?limited|provider returned (?:an )?error/i
