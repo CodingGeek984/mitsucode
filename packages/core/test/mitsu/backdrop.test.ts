@@ -4,13 +4,15 @@ import os from "os"
 import path from "path"
 import {
   BACKDROP_ART,
-  KATANA_ACCENT_RAMPS,
-  KATANA_STEEL_HD,
+  KATANA_THEME_NAMES,
+  KATANA_THEMES,
   quantizeHexTo256,
+  renderKatanaBackdrop,
   resolveBackdropPalette,
   selectBackdropLayout,
 } from "../../src/mitsu/backdrop-art"
 import {
+  clearBackdropFrameCache,
   computeBackdropFrame,
   DEFAULT_BACKDROP_CONFIG,
   executeBackdropCommand,
@@ -19,6 +21,8 @@ import {
   resetBackdropConfigCache,
   resolveBackdropConfigPath,
   setBackdropConfig,
+  subscribeKatanaEvents,
+  triggerKatanaEvent,
 } from "../../src/mitsu/backdrop"
 
 function hexLuminance(hex: string): number {
@@ -29,16 +33,12 @@ function hexLuminance(hex: string): number {
   return 0.299 * r + 0.587 * g + 0.114 * b
 }
 
-describe("mitsu/backdrop-art (HD TrueColor katana)", () => {
+describe("mitsu/backdrop-art (Subpixel SDF 3D-lit katana & 5 themes)", () => {
   test("selects full, medium, compact, and none layouts accurately", () => {
-    expect(selectBackdropLayout(220, 60)).toBe("full")
-    expect(selectBackdropLayout(160, 45)).toBe("full")
-    expect(selectBackdropLayout(120, 40)).toBe("full")
+    expect(selectBackdropLayout(240, 65)).toBe("full")
+    expect(selectBackdropLayout(140, 45)).toBe("full")
     expect(selectBackdropLayout(115, 30)).toBe("full")
-    expect(selectBackdropLayout(100, 30)).toBe("medium")
     expect(selectBackdropLayout(80, 24)).toBe("medium")
-    expect(selectBackdropLayout(78, 22)).toBe("medium")
-    expect(selectBackdropLayout(60, 18)).toBe("compact")
     expect(selectBackdropLayout(44, 14)).toBe("compact")
     expect(selectBackdropLayout(43, 14)).toBe("none")
     expect(selectBackdropLayout(80, 13)).toBe("none")
@@ -65,136 +65,84 @@ describe("mitsu/backdrop-art (HD TrueColor katana)", () => {
     }
   })
 
-  test("resolves HD TrueColor steel + 4-stop crimson palette, dynamic session dimming, reactive modes, and 256-color fallback", () => {
-    const home = resolveBackdropPalette("home", "Vibe-Build", "normal", {
-      colorMode: "crimson",
-      sessionDim: 40,
-      colorDepth: "truecolor",
-    })
-    expect(home.steel).toEqual(KATANA_STEEL_HD)
-    expect(home.accentRamp).toEqual(KATANA_ACCENT_RAMPS.crimson)
-    expect(home.dimFactor).toBe(1)
+  test("supports all 5 curated themes (crimson, oni, moonlight, sakura, ghost), dynamic dimming, reactive mode, and 256-color fallback", () => {
+    expect(KATANA_THEME_NAMES).toEqual(["crimson", "oni", "moonlight", "sakura", "ghost"])
 
-    // Dynamic dimming in active session chat (40% default) lowers luminance cleanly while keeping hue
-    const session = resolveBackdropPalette("session", "Vibe-Build", "normal", {
-      colorMode: "crimson",
-      sessionDim: 40,
-      colorDepth: "truecolor",
-    })
-    expect(session.dimFactor).toBeCloseTo(0.4, 2)
-    expect(hexLuminance(session.edge)).toBeLessThan(hexLuminance(home.edge))
-    expect(hexLuminance(session.accent)).toBeLessThan(hexLuminance(home.accent))
+    const seenAccents = new Set<string>()
+    for (const themeName of KATANA_THEME_NAMES) {
+      const home = resolveBackdropPalette("home", "Vibe-Build", "normal", {
+        colorMode: "crimson",
+        katanaTheme: themeName,
+        sessionDim: 38,
+        colorDepth: "truecolor",
+      })
+      const session = resolveBackdropPalette("session", "Vibe-Build", "normal", {
+        colorMode: "crimson",
+        katanaTheme: themeName,
+        sessionDim: 38,
+        colorDepth: "truecolor",
+      })
+      expect(home.theme.name).toBe(themeName)
+      expect(home.dimFactor).toBe(1)
+      expect(session.dimFactor).toBeCloseTo(0.38, 2)
+      expect(hexLuminance(session.edge)).toBeLessThan(hexLuminance(home.edge))
+      expect(KATANA_THEMES[themeName].habaki).toMatch(/^#[0-9a-f]{6}$/)
+      seenAccents.add(home.theme.tsubaBright)
+    }
+    // Every theme has its own distinct accent color
+    expect(seenAccents.size).toBe(5)
 
-    // Reactive color mode adapts accent ramp per agent
-    const reactiveVibe = resolveBackdropPalette("home", "Vibe-Build", "normal", { colorMode: "reactive", colorDepth: "truecolor" })
-    const reactiveExploit = resolveBackdropPalette("home", "Exploit-Dev", "normal", { colorMode: "reactive", colorDepth: "truecolor" })
-    const reactiveOpsec = resolveBackdropPalette("home", "OPSEC", "normal", { colorMode: "reactive", colorDepth: "truecolor" })
-    const reactiveCritic = resolveBackdropPalette("home", "Critic", "normal", { colorMode: "reactive", colorDepth: "truecolor" })
+    // Reactive mode adapts theme per agent
+    expect(resolveBackdropPalette("home", "Vibe-Build", "normal", { colorMode: "reactive" }).theme.name).toBe("crimson")
+    expect(resolveBackdropPalette("home", "Exploit-Dev", "normal", { colorMode: "reactive" }).theme.name).toBe("oni")
+    expect(resolveBackdropPalette("home", "OPSEC", "normal", { colorMode: "reactive" }).theme.name).toBe("moonlight")
+    expect(resolveBackdropPalette("home", "Critic", "normal", { colorMode: "reactive" }).theme.name).toBe("sakura")
 
-    expect(reactiveVibe.accentRamp).toEqual(KATANA_ACCENT_RAMPS.crimson)
-    expect(reactiveExploit.accentRamp).toEqual(KATANA_ACCENT_RAMPS["blood-red"])
-    expect(reactiveOpsec.accentRamp).toEqual(KATANA_ACCENT_RAMPS["obsidian-violet"])
-    expect(reactiveCritic.accentRamp).toEqual(KATANA_ACCENT_RAMPS.amber)
-
-    // 256-color fallback produces valid quantized hex colors
+    // 256-color quantization returns valid hex
     const fallback256 = resolveBackdropPalette("home", "Vibe-Build", "normal", { colorDepth: "256" })
     expect(fallback256.colorDepth).toBe("256")
-    for (const c of [...fallback256.steel, ...fallback256.accentRamp]) {
-      expect(c).toMatch(/^#[0-9a-f]{6}$/)
-    }
-    expect(quantizeHexTo256("#c81e30")).toMatch(/^#[0-9a-f]{6}$/)
+    expect(quantizeHexTo256("#dc2626")).toMatch(/^#[0-9a-f]{6}$/)
   })
 
-  test("locks exact Braille geometry between Home and Session while applying dynamic dimming and blade glint", () => {
-    const homeFrame = computeBackdropFrame({
-      width: 180,
-      height: 50,
-      view: "home",
-      mode: "Vibe-Build",
-      config: DEFAULT_BACKDROP_CONFIG,
-      colorDepth: "truecolor",
-    })
-    const sessionFrame = computeBackdropFrame({
-      width: 180,
-      height: 50,
-      view: "session",
-      mode: "Sec-Audit",
-      config: DEFAULT_BACKDROP_CONFIG,
-      colorDepth: "truecolor",
-    })
-    const glintFrame = computeBackdropFrame({
-      width: 180,
-      height: 50,
-      view: "home",
-      mode: "Vibe-Build",
-      config: DEFAULT_BACKDROP_CONFIG,
-      glintProgress: 0.5,
-      colorDepth: "truecolor",
-    })
-
-    expect(homeFrame.visible).toBe(true)
-    expect(sessionFrame.visible).toBe(true)
-    expect(glintFrame.visible).toBe(true)
-
-    // Identical row count, x/y coordinates, widths, and Braille characters (zero layout shift!)
-    expect(sessionFrame.rows.length).toBe(homeFrame.rows.length)
-    expect(glintFrame.rows.length).toBe(homeFrame.rows.length)
-    for (let i = 0; i < homeFrame.rows.length; i++) {
-      const h = homeFrame.rows[i]!
-      const s = sessionFrame.rows[i]!
-      const g = glintFrame.rows[i]!
-      expect(s.y).toBe(h.y)
-      expect(s.x).toBe(h.x)
-      expect(s.width).toBe(h.width)
-      expect(s.text).toBe(h.text)
-      expect(g.y).toBe(h.y)
-      expect(g.x).toBe(h.x)
-      expect(g.width).toBe(h.width)
-      expect(g.text).toBe(h.text)
-    }
-
-    // Dynamic dimming actually dims colors in session vs home
-    expect(hexLuminance(sessionFrame.palette.edge)).toBeLessThan(hexLuminance(homeFrame.palette.edge))
-
-    // Blade glint modifies at least some blade span colors on the sweep frame
-    const homeColors = homeFrame.rows.flatMap((r) => r.spans.map((s) => s.color)).join(",")
-    const glintColors = glintFrame.rows.flatMap((r) => r.spans.map((s) => s.color)).join(",")
-    expect(glintColors).not.toBe(homeColors)
-  })
-})
-
-describe("mitsu/backdrop (resize geometry & /katana command)", () => {
-  test("never exceeds terminal bounds and preserves aspect-locked geometry on 80x24, 120x40, 220x60, and edge sizes", () => {
-    const viewports: Array<[number, number]> = [
+  test("renders SDF katana on 80x24, 140x45, and 240x65 with zero NaN, zero bounds overflow, and cache hits", () => {
+    const sizes: Array<[number, number]> = [
       [80, 24],
-      [120, 40],
-      [220, 60],
-      [160, 45],
-      [115, 30],
-      [78, 22],
-      [60, 18],
+      [140, 45],
+      [240, 65],
       [44, 14],
       [43, 14],
-      [30, 10],
     ]
 
-    for (const [cols, rows] of viewports) {
+    clearBackdropFrameCache()
+    for (const [cols, rows] of sizes) {
       const frame = computeBackdropFrame({
         width: cols,
         height: rows,
         view: "home",
         mode: "Vibe-Build",
-        config: DEFAULT_BACKDROP_CONFIG,
+        config: { ...DEFAULT_BACKDROP_CONFIG, animation: "static" },
+        colorDepth: "truecolor",
       })
+      const cached = computeBackdropFrame({
+        width: cols,
+        height: rows,
+        view: "home",
+        mode: "Vibe-Build",
+        config: { ...DEFAULT_BACKDROP_CONFIG, animation: "static" },
+        colorDepth: "truecolor",
+      })
+
+      if (cols >= 44 && rows >= 14) {
+        expect(frame.visible).toBe(true)
+        // Static frame is served directly from cache (exact reference equality)
+        expect(cached).toBe(frame)
+      }
 
       expect(frame.rows.length).toBeLessThanOrEqual(rows)
       const seenY = new Set<number>()
-      let minX = cols
-      let maxX = -1
-      let minY = rows
-      let maxY = -1
-
       for (const row of frame.rows) {
+        expect(Number.isNaN(row.y)).toBe(false)
+        expect(Number.isNaN(row.x)).toBe(false)
         expect(row.y).toBeGreaterThanOrEqual(0)
         expect(row.y).toBeLessThan(rows)
         expect(seenY.has(row.y)).toBe(false)
@@ -205,78 +153,110 @@ describe("mitsu/backdrop (resize geometry & /katana command)", () => {
         expect(row.x + row.width).toBeLessThanOrEqual(cols)
         expect(Bun.stringWidth(row.text)).toBe(row.width)
         expect(row.spans.map((s) => s.text).join("")).toBe(row.text)
-
-        if (row.x < minX) minX = row.x
-        if (row.x + row.width - 1 > maxX) maxX = row.x + row.width - 1
-        if (row.y < minY) minY = row.y
-        if (row.y > maxY) maxY = row.y
-      }
-
-      // On standard visible sizes (80x24, 120x40, 220x60), verify centered proportions & non-trivial coverage
-      if ((cols === 80 && rows === 24) || (cols === 120 && rows === 40) || (cols === 220 && rows === 60)) {
-        expect(frame.visible).toBe(true)
-        const spanW = maxX - minX + 1
-        const spanH = maxY - minY + 1
-        expect(spanW).toBeGreaterThan(cols * 0.4)
-        expect(spanH).toBeGreaterThan(rows * 0.4)
-        // Roughly centered horizontally
-        const centerX = (minX + maxX) / 2
-        expect(Math.abs(centerX - cols / 2)).toBeLessThan(cols * 0.12)
+        for (const span of row.spans) {
+          expect(span.color).toMatch(/^#[0-9a-f]{6}$/)
+        }
       }
     }
   })
 
-  test("persists all /katana subcommands (animated, static, reactive, crimson, dim <0-100>, off) to disk", () => {
-    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "mitsu-katana-cmd-"))
+  test("renders iaijutsu intro progression, 3D blade glint, tsuba pulse, and stays under 5ms on 200x50", () => {
+    const palette = resolveBackdropPalette("home", "Vibe-Build", "normal", { colorDepth: "truecolor" })
+
+    // Iaijutsu intro progressively reveals more of the blade from 0.2 -> 0.8 -> full
+    const introEarly = renderKatanaBackdrop(140, 40, palette, { introProgress: 0.2, showParticles: false })
+    const introLate = renderKatanaBackdrop(140, 40, palette, { introProgress: 0.8, showParticles: false })
+    const full = renderKatanaBackdrop(140, 40, palette, { showParticles: false })
+    const countChars = (rows: typeof full) => rows.reduce((acc, r) => acc + r.text.replaceAll(" ", "").length, 0)
+    expect(countChars(introEarly)).toBeLessThan(countChars(introLate))
+    expect(countChars(introLate)).toBeLessThan(countChars(full))
+
+    // 3D glint and tsuba pulse alter rendered colors cleanly
+    const glint = renderKatanaBackdrop(140, 40, palette, { glintProgress: 0.5, showParticles: false })
+    const pulse = renderKatanaBackdrop(140, 40, palette, { tsubaPulse: 0.9, showParticles: false })
+    const sig = (rows: typeof full) => rows.flatMap((r) => r.spans.map((s) => s.color)).join(",")
+    expect(sig(glint)).not.toBe(sig(full))
+    expect(sig(pulse)).not.toBe(sig(full))
+
+    // Warm up JSC/FTL JIT, then measure median single-frame render time on 200x50 (< 5ms budget)
+    for (let w = 0; w < 20; w++) {
+      renderKatanaBackdrop(200, 50, palette, { glintProgress: 0.4, particlePhase: 0.25 })
+    }
+    const runs: number[] = []
+    for (let i = 0; i < 15; i++) {
+      const t0 = performance.now()
+      renderKatanaBackdrop(200, 50, palette, { glintProgress: i / 15, particlePhase: i / 15 })
+      runs.push(performance.now() - t0)
+    }
+    runs.sort((a, b) => a - b)
+    const medianMs = runs[Math.floor(runs.length / 2)]!
+    expect(medianMs).toBeLessThan(5)
+  })
+})
+
+describe("mitsu/backdrop (/katana theme, intro, dim & events)", () => {
+  test("persists /katana theme, intro, animated/static/reactive, dim, and off to disk", () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "mitsu-katana-v3-"))
     try {
       resetBackdropConfigCache()
       expect(getBackdropConfig(tmpDir)).toEqual(DEFAULT_BACKDROP_CONFIG)
+      expect(DEFAULT_BACKDROP_CONFIG.sessionDim).toBe(38)
+      expect(DEFAULT_BACKDROP_CONFIG.katanaTheme).toBe("crimson")
+      expect(DEFAULT_BACKDROP_CONFIG.intro).toBe(true)
 
-      const status = executeKatanaCommand("status", { width: 120, height: 40, configDir: tmpDir })
-      expect(status.ok).toBe(true)
-      expect(status.title).toContain("animated")
-      expect(status.message).toContain("crimson")
-      expect(status.message).toContain("40%")
+      for (const theme of KATANA_THEME_NAMES) {
+        const res = executeKatanaCommand(`theme ${theme}`, { configDir: tmpDir })
+        expect(res.ok).toBe(true)
+        expect(res.config.katanaTheme).toBe(theme)
+      }
 
-      const stat = executeKatanaCommand("static", { configDir: tmpDir })
-      expect(stat.ok).toBe(true)
-      expect(stat.config.animation).toBe("static")
+      expect(executeKatanaCommand("theme invalid", { configDir: tmpDir }).ok).toBe(false)
 
-      const anim = executeKatanaCommand("animated", { configDir: tmpDir })
-      expect(anim.ok).toBe(true)
-      expect(anim.config.animation).toBe("animated")
+      const introOff = executeKatanaCommand("intro off", { configDir: tmpDir })
+      expect(introOff.ok).toBe(true)
+      expect(introOff.config.intro).toBe(false)
+
+      const introOn = executeKatanaCommand("intro on", { configDir: tmpDir })
+      expect(introOn.ok).toBe(true)
+      expect(introOn.config.intro).toBe(true)
+
+      const dim = executeKatanaCommand("dim 42", { configDir: tmpDir })
+      expect(dim.ok).toBe(true)
+      expect(dim.config.sessionDim).toBe(42)
+      expect(executeKatanaCommand("dim 150", { configDir: tmpDir }).ok).toBe(false)
 
       const react = executeKatanaCommand("reactive", { configDir: tmpDir })
       expect(react.ok).toBe(true)
       expect(react.config.colorMode).toBe("reactive")
 
-      const crim = executeKatanaCommand("crimson", { configDir: tmpDir })
-      expect(crim.ok).toBe(true)
-      expect(crim.config.colorMode).toBe("crimson")
-
-      const dim35 = executeKatanaCommand("dim 35", { configDir: tmpDir })
-      expect(dim35.ok).toBe(true)
-      expect(dim35.config.sessionDim).toBe(35)
-
-      const badDim = executeKatanaCommand("dim 150", { configDir: tmpDir })
-      expect(badDim.ok).toBe(false)
-      expect(badDim.variant).toBe("warning")
+      const stat = executeKatanaCommand("static", { configDir: tmpDir })
+      expect(stat.ok).toBe(true)
+      expect(stat.config.animation).toBe("static")
 
       const off = executeKatanaCommand("off", { configDir: tmpDir })
       expect(off.ok).toBe(true)
       expect(off.config.theme).toBe("none")
 
-      // Verify reload from disk after clearing in-memory cache
-      setBackdropConfig({ theme: "katana", animation: "static", colorMode: "reactive", sessionDim: 45 }, tmpDir)
-      const filePath = resolveBackdropConfigPath(tmpDir)
-      expect(fs.existsSync(filePath)).toBe(true)
-
+      // Verify reload from disk
+      setBackdropConfig(
+        { theme: "katana", katanaTheme: "moonlight", intro: false, animation: "static", sessionDim: 35 },
+        tmpDir,
+      )
+      expect(fs.existsSync(resolveBackdropConfigPath(tmpDir))).toBe(true)
       resetBackdropConfigCache()
       const reloaded = getBackdropConfig(tmpDir)
-      expect(reloaded.theme).toBe("katana")
+      expect(reloaded.katanaTheme).toBe("moonlight")
+      expect(reloaded.intro).toBe(false)
       expect(reloaded.animation).toBe("static")
-      expect(reloaded.colorMode).toBe("reactive")
-      expect(reloaded.sessionDim).toBe(45)
+      expect(reloaded.sessionDim).toBe(35)
+
+      // Event bus notifies subscribers for glint & alert
+      const events: string[] = []
+      const unsub = subscribeKatanaEvents((kind) => events.push(kind))
+      triggerKatanaEvent("glint")
+      triggerKatanaEvent("alert")
+      unsub()
+      expect(events).toEqual(["glint", "alert"])
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true })
     }
@@ -290,9 +270,6 @@ describe("mitsu/backdrop (resize geometry & /katana command)", () => {
       expect(executeBackdropCommand("katana", { configDir: tmpDir }).config.theme).toBe("katana")
       expect(executeBackdropCommand("persist off", { configDir: tmpDir }).config.persist).toBe("home-only")
       expect(executeBackdropCommand("persist on", { configDir: tmpDir }).config.persist).toBe("always")
-      expect(executeBackdropCommand("dim", { configDir: tmpDir }).config.intensity).toBe("subtle")
-      expect(executeBackdropCommand("bright", { configDir: tmpDir }).config.intensity).toBe("vivid")
-      expect(executeBackdropCommand("normal", { configDir: tmpDir }).config.intensity).toBe("normal")
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true })
     }

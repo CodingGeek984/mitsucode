@@ -2,6 +2,7 @@ import fs from "fs"
 import os from "os"
 import path from "path"
 import {
+  KATANA_THEME_NAMES,
   renderKatanaBackdrop,
   resolveBackdropPalette,
   selectBackdropLayout,
@@ -13,6 +14,7 @@ import {
   type BackdropView,
   type KatanaColorDepth,
   type KatanaColorMode,
+  type KatanaThemeName,
 } from "./backdrop-art"
 
 export type {
@@ -24,11 +26,14 @@ export type {
   BackdropView,
   KatanaColorDepth,
   KatanaColorMode,
+  KatanaThemeName,
 } from "./backdrop-art"
+export { KATANA_THEME_NAMES } from "./backdrop-art"
 
 export type BackdropTheme = "katana" | "none"
 export type BackdropPersist = "always" | "home-only"
 export type KatanaAnimationMode = "animated" | "static"
+export type KatanaEventKind = "glint" | "alert"
 
 export interface BackdropConfig {
   readonly theme: BackdropTheme
@@ -36,7 +41,9 @@ export interface BackdropConfig {
   readonly intensity: BackdropIntensity
   readonly animation: KatanaAnimationMode
   readonly colorMode: KatanaColorMode
-  /** Active chat brightness percentage (0..100). Default: 40 (40% brightness in session chat, 100% on Home). */
+  readonly katanaTheme: KatanaThemeName
+  readonly intro: boolean
+  /** Active chat brightness percentage (0..100). Default: 38 (38% brightness in session chat, 100% on Home). */
   readonly sessionDim: number
 }
 
@@ -73,13 +80,34 @@ export const DEFAULT_BACKDROP_CONFIG: BackdropConfig = {
   intensity: "normal",
   animation: "animated",
   colorMode: "crimson",
-  sessionDim: 40,
+  katanaTheme: "crimson",
+  intro: true,
+  sessionDim: 38,
 }
 
 const listeners = new Set<(config: BackdropConfig) => void>()
+const eventListeners = new Set<(kind: KatanaEventKind) => void>()
 const cache = new Map<string, BackdropConfig>()
 const frameCache = new Map<string, BackdropFrame>()
-const MAX_FRAME_CACHE_ENTRIES = 48
+const MAX_FRAME_CACHE_ENTRIES = 64
+
+/** Triggers a subtle one-shot katana visual cue: "glint" (/sprint, /verify) or "alert" (HIGH/CRITICAL finding). */
+export function triggerKatanaEvent(kind: KatanaEventKind): void {
+  for (const listener of eventListeners) {
+    try {
+      listener(kind)
+    } catch {
+      // Ignore subscriber errors
+    }
+  }
+}
+
+export function subscribeKatanaEvents(listener: (kind: KatanaEventKind) => void): () => void {
+  eventListeners.add(listener)
+  return () => {
+    eventListeners.delete(listener)
+  }
+}
 
 export function resolveBackdropConfigPath(configDir?: string): string {
   if (configDir) {
@@ -96,6 +124,10 @@ export function resolveBackdropConfigPath(configDir?: string): string {
   return path.join(os.homedir(), ".config", "mitsucode", "backdrop.json")
 }
 
+function isKatanaThemeName(value: unknown): value is KatanaThemeName {
+  return typeof value === "string" && (KATANA_THEME_NAMES as readonly string[]).includes(value)
+}
+
 function normalizeBackdropConfig(raw: unknown): BackdropConfig {
   if (!raw || typeof raw !== "object") return { ...DEFAULT_BACKDROP_CONFIG }
   const obj = raw as Record<string, unknown>
@@ -105,9 +137,11 @@ function normalizeBackdropConfig(raw: unknown): BackdropConfig {
     obj.intensity === "subtle" || obj.intensity === "vivid" ? obj.intensity : "normal"
   const animation: KatanaAnimationMode = obj.animation === "static" ? "static" : "animated"
   const colorMode: KatanaColorMode = obj.colorMode === "reactive" ? "reactive" : "crimson"
-  const rawDim = typeof obj.sessionDim === "number" && Number.isFinite(obj.sessionDim) ? obj.sessionDim : 40
+  const katanaTheme: KatanaThemeName = isKatanaThemeName(obj.katanaTheme) ? obj.katanaTheme : "crimson"
+  const intro = obj.intro !== false
+  const rawDim = typeof obj.sessionDim === "number" && Number.isFinite(obj.sessionDim) ? obj.sessionDim : 38
   const sessionDim = Math.max(0, Math.min(100, Math.round(rawDim)))
-  return { theme, persist, intensity, animation, colorMode, sessionDim }
+  return { theme, persist, intensity, animation, colorMode, katanaTheme, intro, sessionDim }
 }
 
 export function getBackdropConfig(configDir?: string): BackdropConfig {
@@ -181,6 +215,10 @@ export function computeBackdropFrame(input: {
   readonly mode: BackdropMode
   readonly config?: BackdropConfig
   readonly glintProgress?: number
+  readonly introProgress?: number
+  readonly tsubaPulse?: number
+  readonly particlePhase?: number
+  readonly showParticles?: boolean
   readonly colorDepth?: KatanaColorDepth
 }): BackdropFrame {
   const config = input.config ?? getBackdropConfig()
@@ -188,6 +226,7 @@ export function computeBackdropFrame(input: {
   const safeHeight = Number.isFinite(input.height) ? Math.max(0, Math.floor(input.height)) : 0
   const palette = resolveBackdropPalette(input.view, input.mode, config.intensity, {
     colorMode: config.colorMode,
+    katanaTheme: config.katanaTheme,
     sessionDim: config.sessionDim,
     colorDepth: input.colorDepth,
   })
@@ -232,12 +271,17 @@ export function computeBackdropFrame(input: {
     }
   }
 
-  const hasGlint = input.glintProgress !== undefined && Number.isFinite(input.glintProgress)
-  const effectiveMode = config.colorMode === "reactive" ? input.mode : "Vibe-Build"
-  const effectiveDim = input.view === "session" ? config.sessionDim : 100
-  const frameKey = `${safeWidth}x${safeHeight}:${config.intensity}:${config.colorMode}:${effectiveMode}:${effectiveDim}:${palette.colorDepth}`
+  const isDynamic =
+    (input.glintProgress !== undefined && Number.isFinite(input.glintProgress)) ||
+    (input.introProgress !== undefined && Number.isFinite(input.introProgress)) ||
+    (input.tsubaPulse !== undefined && input.tsubaPulse > 0) ||
+    (input.particlePhase !== undefined && input.particlePhase > 0)
 
-  if (!hasGlint) {
+  const effectiveDim = input.view === "session" ? config.sessionDim : 100
+  const showParticles = input.showParticles ?? config.animation === "animated"
+  const frameKey = `${safeWidth}x${safeHeight}:${config.intensity}:${palette.theme.name}:${effectiveDim}:${palette.colorDepth}:${showParticles ? 1 : 0}`
+
+  if (!isDynamic) {
     const cachedFrame = frameCache.get(frameKey)
     if (cachedFrame) {
       return cachedFrame.view === input.view && cachedFrame.mode === input.mode
@@ -248,6 +292,10 @@ export function computeBackdropFrame(input: {
 
   const rows = renderKatanaBackdrop(safeWidth, safeHeight, palette, {
     glintProgress: input.glintProgress,
+    introProgress: input.introProgress,
+    tsubaPulse: input.tsubaPulse,
+    particlePhase: input.particlePhase,
+    showParticles,
   })
   const frame: BackdropFrame = {
     visible: rows.length > 0,
@@ -260,7 +308,7 @@ export function computeBackdropFrame(input: {
     rows,
   }
 
-  if (!hasGlint) {
+  if (!isDynamic) {
     if (frameCache.size >= MAX_FRAME_CACHE_ENTRIES) {
       const oldest = frameCache.keys().next().value
       if (oldest !== undefined) frameCache.delete(oldest)
@@ -294,9 +342,72 @@ export function executeKatanaCommand(
     return {
       ok: true,
       variant: "info",
-      title: `Katana: ${cfg.theme === "none" ? "off" : cfg.animation}`,
-      message: `Color: ${cfg.colorMode} · Session Dim: ${cfg.sessionDim}% · Intensity: ${cfg.intensity} · Persist: ${cfg.persist} · Terminal: ${dims}`,
+      title: `Katana SDF: ${cfg.theme === "none" ? "off" : cfg.animation}`,
+      message: `Theme: ${cfg.colorMode === "reactive" ? "reactive" : cfg.katanaTheme} · Intro: ${cfg.intro ? "on" : "off"} · Session Dim: ${cfg.sessionDim}% · Terminal: ${dims}`,
       config: cfg,
+    }
+  }
+
+  if (sub === "theme") {
+    if (!isKatanaThemeName(arg)) {
+      return {
+        ok: false,
+        variant: "warning",
+        title: "Usage: /katana theme <name>",
+        message: `Available themes: ${KATANA_THEME_NAMES.join(" | ")}`,
+        config: getBackdropConfig(configDir),
+      }
+    }
+    const cfg = setBackdropConfig({ theme: "katana", colorMode: "crimson", katanaTheme: arg }, configDir)
+    return {
+      ok: true,
+      variant: "success",
+      title: `Katana theme: ${arg}`,
+      message: `Switched SDF katana palette to "${arg}" (saved to ~/.config/mitsucode/backdrop.json).`,
+      config: cfg,
+    }
+  }
+
+  // Shorthand: allow `/katana oni`, `/katana moonlight`, `/katana sakura`, `/katana ghost`, `/katana crimson`
+  if (isKatanaThemeName(sub)) {
+    const cfg = setBackdropConfig({ theme: "katana", colorMode: "crimson", katanaTheme: sub }, configDir)
+    return {
+      ok: true,
+      variant: "success",
+      title: `Katana theme: ${sub}`,
+      message: `Switched SDF katana palette to "${sub}" (saved to ~/.config/mitsucode/backdrop.json).`,
+      config: cfg,
+    }
+  }
+
+  if (sub === "intro") {
+    if (arg === "on" || arg === "true") {
+      const cfg = setBackdropConfig({ intro: true }, configDir)
+      return {
+        ok: true,
+        variant: "success",
+        title: "Katana Iaijutsu intro: ON",
+        message: "450ms diagonal blade-unsheathe intro enabled on empty startup (skips immediately on any key).",
+        config: cfg,
+      }
+    }
+    if (arg === "off" || arg === "false") {
+      const cfg = setBackdropConfig({ intro: false }, configDir)
+      return {
+        ok: true,
+        variant: "info",
+        title: "Katana Iaijutsu intro: OFF",
+        message: "Startup unsheathe intro disabled.",
+        config: cfg,
+      }
+    }
+    const cur = getBackdropConfig(configDir)
+    return {
+      ok: true,
+      variant: "info",
+      title: `Katana intro: ${cur.intro ? "ON" : "OFF"}`,
+      message: "Use /katana intro on | off",
+      config: cur,
     }
   }
 
@@ -306,7 +417,7 @@ export function executeKatanaCommand(
       ok: true,
       variant: "success",
       title: "Katana: animated",
-      message: `Blade glint animation active (10 FPS sweep every ~7s, pauses during LLM streaming). Color: ${cfg.colorMode}, Dim: ${cfg.sessionDim}%.`,
+      message: `3D blade glint, event cues & edge particles active (<=12 FPS, pauses during LLM streaming). Theme: ${cfg.katanaTheme}.`,
       config: cfg,
     }
   }
@@ -317,7 +428,7 @@ export function executeKatanaCommand(
       ok: true,
       variant: "success",
       title: "Katana: static",
-      message: `Static HD TrueColor katana active (0 animation overhead). Color: ${cfg.colorMode}, Dim: ${cfg.sessionDim}%.`,
+      message: `Static cached SDF katana active (0% CPU). Theme: ${cfg.katanaTheme}, Dim: ${cfg.sessionDim}%.`,
       config: cfg,
     }
   }
@@ -328,18 +439,7 @@ export function executeKatanaCommand(
       ok: true,
       variant: "success",
       title: "Katana color: reactive",
-      message: "Guard & glint accent adapts to active agent (Vibe-Build: crimson, Exploit-Dev/Exploiter: blood-red, OPSEC/Sec-Audit: obsidian-violet, Critic: amber).",
-      config: cfg,
-    }
-  }
-
-  if (sub === "crimson") {
-    const cfg = setBackdropConfig({ theme: "katana", colorMode: "crimson" }, configDir)
-    return {
-      ok: true,
-      variant: "success",
-      title: "Katana color: crimson",
-      message: "Signature MitsuCode steel + crimson palette active across all modes.",
+      message: "Theme adapts per agent (Vibe-Build: crimson, Exploit-Dev/Exploiter: oni, OPSEC/Sec-Audit: moonlight, Critic: sakura).",
       config: cfg,
     }
   }
@@ -361,7 +461,7 @@ export function executeKatanaCommand(
         ok: false,
         variant: "warning",
         title: "Usage: /katana dim <0-100>",
-        message: "Expected an integer between 0 and 100 (e.g. /katana dim 40).",
+        message: "Expected an integer between 0 and 100 (e.g. /katana dim 38).",
         config: getBackdropConfig(configDir),
       }
     }
@@ -392,7 +492,7 @@ export function executeKatanaCommand(
       ok: true,
       variant: "success",
       title: `Katana: ${cfg.animation}`,
-      message: `Katana backdrop enabled (${cfg.colorMode}, session dim ${cfg.sessionDim}%).`,
+      message: `Katana backdrop enabled (theme: ${cfg.katanaTheme}, session dim ${cfg.sessionDim}%).`,
       config: cfg,
     }
   }
@@ -401,7 +501,7 @@ export function executeKatanaCommand(
     ok: false,
     variant: "warning",
     title: "Usage: /katana",
-    message: "Expected: /katana [animated | static | reactive | crimson | dim <0-100> | off | status]",
+    message: "Expected: /katana [theme <crimson|oni|moonlight|sakura|ghost> | animated | static | reactive | intro on|off | dim <0-100> | off]",
     config: getBackdropConfig(configDir),
   }
 }
@@ -430,7 +530,7 @@ export function executeBackdropCommand(
       ok: true,
       variant: "info",
       title: `Backdrop: ${cfg.theme}`,
-      message: `Persist: ${cfg.persist} · Intensity: ${cfg.intensity} · Animation: ${cfg.animation} · Color: ${cfg.colorMode} · Dim: ${cfg.sessionDim}% · Terminal: ${dims}`,
+      message: `Theme: ${cfg.katanaTheme} · Persist: ${cfg.persist} · Animation: ${cfg.animation} · Dim: ${cfg.sessionDim}% · Terminal: ${dims}`,
       config: cfg,
     }
   }
@@ -441,7 +541,7 @@ export function executeBackdropCommand(
       ok: true,
       variant: "success",
       title: "Backdrop: katana",
-      message: `Katana backdrop enabled (persist: ${cfg.persist}, intensity: ${cfg.intensity}).`,
+      message: `Katana backdrop enabled (theme: ${cfg.katanaTheme}, persist: ${cfg.persist}).`,
       config: cfg,
     }
   }
@@ -467,7 +567,7 @@ export function executeBackdropCommand(
       title: `Backdrop: ${nextTheme === "katana" ? "katana" : "off"}`,
       message:
         nextTheme === "katana"
-          ? `Katana backdrop enabled (persist: ${cfg.persist}, intensity: ${cfg.intensity}).`
+          ? `Katana backdrop enabled (theme: ${cfg.katanaTheme}, dim: ${cfg.sessionDim}%).`
           : "Terminal backdrop disabled.",
       config: cfg,
     }

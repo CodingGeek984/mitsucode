@@ -7,13 +7,14 @@ import { createTestRenderer } from "@opentui/core/testing"
 import { render } from "@opentui/solid"
 import {
   executeBackdropCommand,
+  executeKatanaCommand,
   resetBackdropConfigCache,
   type BackdropMode,
   type BackdropView,
 } from "@mitsucode/core/mitsu/backdrop"
 import { MitsuBackdrop } from "../src/component/mitsu-backdrop"
 
-test("MitsuBackdrop renders on home, persists into session, and responds to /bg commands", async () => {
+test("MitsuBackdrop renders SDF katana on home, skips intro on keypress, persists into session, and responds to /katana & /bg", async () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "mitsu-backdrop-tui-"))
   resetBackdropConfigCache()
   const setup = await createTestRenderer({ width: 120, height: 34 })
@@ -36,12 +37,14 @@ test("MitsuBackdrop renders on home, persists into session, and responds to /bg 
 
     const hasBraille = (frame: string) => /[\u2801-\u28FF]/.test(frame)
 
+    // Press any key immediately to verify instant Iaijutsu intro skip without blocking input
+    setup.mockInput.pressKey("a")
     await setup.renderOnce()
     const homeFrame = setup.captureCharFrame()
     expect(homeFrame).toContain("HOME_SCREEN")
     expect(hasBraille(homeFrame)).toBe(true)
 
-    // Switch to active session chat — katana must persist with identical Braille geometry!
+    // Switch to active session chat — katana must persist with identical Braille geometry
     setView("session")
     setMode("Sec-Audit")
     await setup.renderOnce()
@@ -60,6 +63,11 @@ test("MitsuBackdrop renders on home, persists into session, and responds to /bg 
       expect(Bun.stringWidth(line)).toBeLessThanOrEqual(120)
     }
 
+    // /katana theme moonlight updates cleanly
+    executeKatanaCommand("theme moonlight", { configDir: tmpDir })
+    await setup.renderOnce()
+    expect(hasBraille(setup.captureCharFrame())).toBe(true)
+
     // /bg persist off hides backdrop in session, keeps it on home
     executeBackdropCommand("persist off", { configDir: tmpDir })
     await setup.renderOnce()
@@ -73,8 +81,8 @@ test("MitsuBackdrop renders on home, persists into session, and responds to /bg 
     expect(backOnHome).toContain("HOME_SCREEN")
     expect(hasBraille(backOnHome)).toBe(true)
 
-    // /bg off hides backdrop everywhere
-    executeBackdropCommand("off", { configDir: tmpDir })
+    // /katana off hides backdrop everywhere
+    executeKatanaCommand("off", { configDir: tmpDir })
     await setup.renderOnce()
     const disabledFrame = setup.captureCharFrame()
     expect(disabledFrame).toContain("HOME_SCREEN")

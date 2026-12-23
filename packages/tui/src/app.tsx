@@ -123,6 +123,7 @@ import {
   executeKatanaCommand,
   getBackdropConfig,
   subscribeBackdropConfig,
+  triggerKatanaEvent,
   type BackdropMode,
 } from "@mitsucode/core/mitsu/backdrop"
 import {
@@ -1492,6 +1493,9 @@ function App() {
           void import("@mitsucode/core/mitsu/osint")
             .then((mod) => mod.runPassiveOsint(dir, target))
             .then((report) => {
+              if (report.summary.critical > 0 || report.summary.high > 0) {
+                triggerKatanaEvent("alert")
+              }
               toast.show({
                 variant: report.findings.length > 0 ? "warning" : "success",
                 title: "OSINT & Recon [0 tokens]",
@@ -1531,6 +1535,9 @@ function App() {
           void import("@mitsucode/core/mitsu/audit-web")
             .then((mod) => mod.runAuditWeb(dir, target))
             .then((report) => {
+              if (report.summary.critical > 0 || report.summary.high > 0) {
+                triggerKatanaEvent("alert")
+              }
               toast.show({
                 variant: report.blocked || !report.ok ? "error" : report.findings.length > 0 ? "warning" : "success",
                 title: report.blocked ? "Blocked by GUARD/Scope" : "Web/API Pentest [0 tokens]",
@@ -1538,6 +1545,9 @@ function App() {
                 duration: 9000,
               })
               if (report.ok && report.findings.length > 0) {
+                if (report.findings.some((f) => f.severity === "CRITICAL" || f.severity === "HIGH")) {
+                  triggerKatanaEvent("alert")
+                }
                 dialog.setSize("xlarge")
                 dialog.replace(() => <FindingsOverlay />)
               }
@@ -1622,6 +1632,9 @@ function App() {
           const dir = location.ref?.directory ?? data.location.default()?.directory ?? process.cwd()
           void runLocalProjectScan(dir)
             .then((report) => {
+              if (report.summary.critical > 0 || report.summary.high > 0) {
+                triggerKatanaEvent("alert")
+              }
               toast.show({
                 variant: report.summary.total === 0 ? "success" : "warning",
                 title: "Local Sec-Audit [0 tokens]",
@@ -1722,6 +1735,9 @@ function App() {
           const files = changed.length > 0 ? changed : collectWorkspaceFiles(dir)
           void runAutoAudit(dir, { files })
             .then((report) => {
+              if (report.summary.critical > 0 || report.summary.high > 0) {
+                triggerKatanaEvent("alert")
+              }
               toast.show({
                 variant: report.summary.total === 0 ? "success" : "warning",
                 title: "MitsuCode Audit",
@@ -1854,6 +1870,9 @@ function App() {
           void import("@mitsucode/core/mitsu/deps-docker")
             .then((mod) => mod.runDepsAndDockerAudit(dir))
             .then((report) => {
+              if (report.summary.critical > 0 || report.summary.high > 0) {
+                triggerKatanaEvent("alert")
+              }
               toast.show({
                 variant: report.summary.total === 0 ? "success" : "warning",
                 title: "DEPS + DOCKER Audit [0 tokens]",
@@ -1906,6 +1925,9 @@ function App() {
                 duration: 9000,
               })
               if (report.ok && report.findings.length > 0) {
+                if (report.findings.some((f) => f.severity === "CRITICAL" || f.severity === "HIGH")) {
+                  triggerKatanaEvent("alert")
+                }
                 dialog.setSize("xlarge")
                 dialog.replace(() => <FindingsOverlay />)
               }
@@ -2587,6 +2609,7 @@ function App() {
           const cfg = getVerifyConfig()
           const decision = evaluateVerifyLoopStep(sessionKey, result, cfg.maxIterations)
           if (decision.action === "pass") {
+            triggerKatanaEvent("glint")
             toast.show({ variant: "success", title: "Verified [0 tokens]", message: decision.message, duration: 7000 })
             return
           }
@@ -2755,7 +2778,7 @@ function App() {
       },
       {
         name: "mitsu.katana",
-        title: "Katana HD backdrop (/katana [animated|static|reactive|crimson|dim <0-100>|off])",
+        title: "Katana SDF backdrop (/katana [theme <crimson|oni|moonlight|sakura|ghost>|animated|static|reactive|intro on|off|dim <0-100>|off])",
         slash: { name: "katana", arguments: true as const },
         category: "Appearance",
         run: (input?: string) => {
