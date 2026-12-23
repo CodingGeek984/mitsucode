@@ -69,22 +69,49 @@ Hyper-speed code generation • Live auto-fix • Parallel git worktrees • Bui
 
 ## Install
 
-**Requirements:** [Bun](https://bun.sh) `>= 1.4`, Git, and optionally Docker (for `/sandbox`).
+Install a standalone **MitsuCode v1.0.0** binary with one command — **no Bun or Node.js required** (checksum-verified via SHA-256).
+
+**Linux & macOS (`curl`):**
 
 ```bash
-git clone https://github.com/<your-username>/mitsucode.git
+curl -fsSL https://raw.githubusercontent.com/<owner>/mitsucode/main/install.sh | bash
+```
+
+**Windows (PowerShell):**
+
+```powershell
+irm https://raw.githubusercontent.com/<owner>/mitsucode/main/install.ps1 | iex
+```
+
+**Windows (Command Prompt / CMD):**
+
+```cmd
+powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://raw.githubusercontent.com/<owner>/mitsucode/main/install.ps1 | iex"
+```
+
+> **Update / Uninstall:** Re-run the install command above at any time to upgrade to the latest release. To uninstall cleanly, run `curl -fsSL https://raw.githubusercontent.com/<owner>/mitsucode/main/install.sh | bash -s -- --uninstall` (Linux/macOS) or `irm https://raw.githubusercontent.com/<owner>/mitsucode/main/install.ps1 | iex` with `$env:MITSUCODE_UNINSTALL="1"` (Windows).
+> **Windows Tip:** For the sharpest 24-bit TrueColor & Braille katana rendering, run MitsuCode inside **Windows Terminal**.
+
+<details>
+<summary><strong>Build from source</strong> (requires Bun &gt;= 1.4, Git, and optionally Docker for <code>/sandbox</code>)</summary>
+
+```bash
+git clone https://github.com/<owner>/mitsucode.git
 cd mitsucode
 bun install
 bun run build:release
 ```
 
-Or install / refresh the `~/.local/bin/mitsucode` launcher directly with the bundled installer:
+Or install / refresh the `~/.local/bin/mitsucode` launcher directly with the bundled source installer:
 
 ```bash
 bash scripts/install.sh
 ```
 
-> Available installer flags: `--link-only` (refresh launcher only), `--skip-deps`, `--skip-checks`, `--bun-link`.
+> Available source-installer flags: `--link-only` (refresh launcher only), `--skip-deps`, `--skip-checks`, `--bun-link`.
+> To build a standalone release archive locally for your current OS/arch, run `bun run build:bin` (outputs to `dist/release/`).
+
+</details>
 
 ---
 
