@@ -1158,8 +1158,8 @@ function App() {
       },
       {
         name: "opencode.status",
-        title: "View status",
-        slash: { name: "status" },
+        title: "View server status",
+        slash: { name: "server-status" },
         run: () => {
           dialog.replace(() => <DialogStatus />)
         },

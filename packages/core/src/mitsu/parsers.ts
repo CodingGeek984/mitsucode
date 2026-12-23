@@ -26,7 +26,7 @@ function normalizeSeverity(raw?: string): FindingSeverity {
 }
 
 /**
- * Parses standard nmap text output into structured host/port records and persists into Audit State.
+ * Parses standard nmap text output into structured host/port records and persists into Engagement State.
  */
 export function nmap_parse(
   output: string,
@@ -77,7 +77,7 @@ export function nmap_parse(
 }
 
 /**
- * Parses nuclei JSONL or CLI text output into Findings ([TOOL]) and Audit State vulnerabilities.
+ * Parses nuclei JSONL or CLI text output into Findings ([TOOL]) and Engagement State vulnerabilities.
  */
 export function nuclei_parse(
   output: string,
@@ -261,7 +261,7 @@ export function ffuf_parse(
 }
 
 /**
- * Parses sqlmap output text into structured Audit State vulnerabilities & [TOOL] findings.
+ * Parses sqlmap output text into structured Engagement State vulnerabilities & [TOOL] findings.
  */
 export function sqlmap_parse(
   output: string,

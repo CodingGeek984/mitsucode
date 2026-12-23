@@ -2,9 +2,11 @@ export * as AgentPlugin from "./agent.js"
 
 import { define } from "@mitsucode/plugin/effect/plugin"
 import { Effect, Stream } from "effect"
+import { Model } from "@mitsucode/schema/model"
+import { Provider } from "@mitsucode/schema/provider"
 import { Agent } from "../agent.js"
 import { Flag } from "../flag.js"
-import { getDirectToneBlock } from "../mitsu/agent-config.js"
+import { getDirectToneBlock, resolveAgentModel } from "../mitsu/agent-config.js"
 import { getSubagentPrompt, MITSU_SUBAGENTS } from "../mitsu/subagents.js"
 
 const PROMPT_EXPLORE = `You are a file search specialist. You excel at thoroughly navigating and exploring codebases.
@@ -62,12 +64,24 @@ export const Plugin = define({
       Effect.forkScoped({ startImmediately: true }),
     )
     yield* ctx.agent.transform((editor) => {
+      const parseAgentModelRef = (raw: string | null): Model.Ref | undefined => {
+        if (!raw) return undefined
+        const slash = raw.indexOf("/")
+        if (slash <= 0 || slash === raw.length - 1) return undefined
+        return {
+          providerID: Provider.ID.make(raw.slice(0, slash)),
+          id: Model.ID.make(raw.slice(slash + 1)),
+        }
+      }
+
       editor.update(Agent.defaultID, (item) => {
         item.name = Agent.Name.make("Vibe-Build")
         item.description =
           "Primary rapid-development mode for writing code, prototyping, refactoring, and fast fixes with secure defaults."
         item.color = "#38bdf8"
         item.mode = "primary"
+        const vibeModel = parseAgentModelRef(resolveAgentModel("vibe-build"))
+        if (vibeModel) item.model = vibeModel
         item.instructions = [
           "You are in Vibe-Build mode. Focus on fast, clean implementation, surgical diffs, and secure-by-default engineering.",
           "Performance rule: gather context in parallel batches. Issue all independent read-only tool calls (read, grep, glob, list) together in a single turn via concurrent tool calls / Promise.all instead of sequential round-trips.",
@@ -141,6 +155,8 @@ export const Plugin = define({
           item.description = spec.description
           item.color = spec.color
           item.mode = "all"
+          const routedModel = parseAgentModelRef(resolveAgentModel(spec.id))
+          if (routedModel) item.model = routedModel
           item.instructions = getSubagentPrompt(spec.id)
           if (spec.id === "critic") {
             item.permissions.push(

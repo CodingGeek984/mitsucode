@@ -32,6 +32,7 @@ import { Cause, Context, Effect, Layer, Option, Result, Stream } from "effect"
 import { HttpClientRequest, HttpClientResponse } from "effect/http"
 import { makeLocationNode } from "@mitsucode/util/effect/app-node"
 import { App } from "../app.js"
+import { getCoreDirectExecutionBlock } from "../mitsu/agent-config.js"
 import { getLanguageSystemPromptBlock } from "../mitsu/i18n.js"
 import {
   isOpencodeGatewayUrl,
@@ -519,11 +520,18 @@ export const layer = Layer.effect(
         fullCodeMode && Array.from(hooked.values()).some((t) => t.name === "execute")
           ? replaceCodeModeParallel(shaped.system)
           : shaped.system
-      const languageRule = kind === "primary" ? getLanguageSystemPromptBlock() : ""
-      const system =
-        languageRule && !baseSystem.some((part) => part.text.includes("[LANGUAGE_POLICY]"))
-          ? [...baseSystem, SystemPart.make(languageRule)]
-          : baseSystem
+      const extraSystemParts: SystemPart[] = []
+      if (kind === "primary") {
+        const coreDirective = getCoreDirectExecutionBlock()
+        if (coreDirective && !baseSystem.some((part) => part.text.includes("[DIRECT_EXECUTION_DIRECTIVE]"))) {
+          extraSystemParts.push(SystemPart.make(coreDirective))
+        }
+        const languageRule = getLanguageSystemPromptBlock()
+        if (languageRule && !baseSystem.some((part) => part.text.includes("[LANGUAGE_POLICY]"))) {
+          extraSystemParts.push(SystemPart.make(languageRule))
+        }
+      }
+      const system = extraSystemParts.length > 0 ? [...baseSystem, ...extraSystemParts] : baseSystem
       const entries = Object.entries(shaped.options)
       const generation = Object.fromEntries(
         entries.filter(([k]) => Object.hasOwn(GenerationOptions.fields, k)),
