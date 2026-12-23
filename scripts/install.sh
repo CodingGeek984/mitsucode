@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# MitsuCode v1.0.0 — Local source-checkout launcher installer (for building from git clone).
+# For standalone binary installation without Bun/Node, use the root `install.sh` (Linux/macOS)
+# or `install.ps1` (Windows).
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

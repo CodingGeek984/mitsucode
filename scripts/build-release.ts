@@ -4,9 +4,9 @@ import { $ } from "bun"
 import { createHash } from "node:crypto"
 import fs from "node:fs"
 import { mkdir, rm } from "node:fs/promises"
+import { createRequire } from "node:module"
 import path from "node:path"
 import type { BunPlugin } from "bun"
-import { createSolidTransformPlugin } from "@opentui/solid/bun-plugin"
 import { discoverPluginRuntimeSpecifiers, pluginRuntimeLoaderCode } from "@mitsucode/plugin/runtime-modules"
 import cliPkg from "../packages/cli/package.json"
 import rootPkg from "../package.json"
@@ -15,115 +15,24 @@ import { resolveOpencodePty } from "../packages/cli/script/opencode-pty"
 import { resolveRipgrep } from "../packages/cli/script/ripgrep"
 import { bundledModelsSnapshot, modelsSnapshotPlugin } from "../packages/core/script/models-snapshot"
 import { UPSTREAM_OPENCODE_VERSION } from "../packages/core/src/app"
+import {
+  RELEASE_TARGETS,
+  archiveFileName,
+  formatSha256Line,
+  parseTargetsArg,
+  resolveHostTarget,
+  type ReleaseTargetId,
+  type ReleaseTargetSpec,
+} from "./release-targets"
 
-export type ReleaseTargetId =
-  | "linux-x64"
-  | "linux-arm64"
-  | "darwin-x64"
-  | "darwin-arm64"
-  | "windows-x64"
-
-export interface ReleaseTargetSpec {
-  readonly id: ReleaseTargetId
-  readonly os: "linux" | "darwin" | "win32"
-  readonly arch: "x64" | "arm64"
-  readonly bunTarget: Bun.Build.CompileTarget
-  readonly binaryName: "mitsucode" | "mitsucode.exe"
-  readonly archiveExt: "tar.gz" | "zip"
-}
-
-export const RELEASE_TARGETS: readonly ReleaseTargetSpec[] = [
-  {
-    id: "linux-x64",
-    os: "linux",
-    arch: "x64",
-    bunTarget: "bun-linux-x64",
-    binaryName: "mitsucode",
-    archiveExt: "tar.gz",
-  },
-  {
-    id: "linux-arm64",
-    os: "linux",
-    arch: "arm64",
-    bunTarget: "bun-linux-arm64",
-    binaryName: "mitsucode",
-    archiveExt: "tar.gz",
-  },
-  {
-    id: "darwin-x64",
-    os: "darwin",
-    arch: "x64",
-    bunTarget: "bun-darwin-x64",
-    binaryName: "mitsucode",
-    archiveExt: "tar.gz",
-  },
-  {
-    id: "darwin-arm64",
-    os: "darwin",
-    arch: "arm64",
-    bunTarget: "bun-darwin-arm64",
-    binaryName: "mitsucode",
-    archiveExt: "tar.gz",
-  },
-  {
-    id: "windows-x64",
-    os: "win32",
-    arch: "x64",
-    bunTarget: "bun-windows-x64",
-    binaryName: "mitsucode.exe",
-    archiveExt: "zip",
-  },
-] as const
-
-export function archiveFileName(target: ReleaseTargetSpec): string {
-  return `mitsucode-${target.id}.${target.archiveExt}`
-}
-
-export function resolveHostTarget(
-  platform: NodeJS.Platform = process.platform,
-  arch: string = process.arch,
-): ReleaseTargetSpec {
-  const normalizedArch = arch === "arm64" || arch === "aarch64" ? "arm64" : "x64"
-  if (platform === "win32") {
-    return RELEASE_TARGETS.find((t) => t.id === "windows-x64")!
-  }
-  const match = RELEASE_TARGETS.find((t) => t.os === platform && t.arch === normalizedArch)
-  if (!match) {
-    throw new Error(`Unsupported host platform/arch for MitsuCode release build: ${platform}/${arch}`)
-  }
-  return match
-}
-
-export function parseTargetsArg(
-  raw: string | undefined,
-  platform: NodeJS.Platform = process.platform,
-  arch: string = process.arch,
-): ReleaseTargetSpec[] {
-  const value = (raw ?? "current").trim().toLowerCase()
-  if (!value || value === "current" || value === "host") {
-    return [resolveHostTarget(platform, arch)]
-  }
-  if (value === "all") {
-    return [...RELEASE_TARGETS]
-  }
-  const requested = value
-    .split(",")
-    .map((part) => part.trim())
-    .filter(Boolean)
-  const resolved: ReleaseTargetSpec[] = []
-  for (const id of requested) {
-    const spec = RELEASE_TARGETS.find((t) => t.id === id)
-    if (!spec) {
-      const valid = RELEASE_TARGETS.map((t) => t.id).join(", ")
-      throw new Error(`Unknown release target "${id}". Expected one of: ${valid}, current, all`)
-    }
-    resolved.push(spec)
-  }
-  return resolved
-}
-
-export function formatSha256Line(hashHex: string, filename: string): string {
-  return `${hashHex.toLowerCase()}  ${filename}`
+export {
+  RELEASE_TARGETS,
+  archiveFileName,
+  formatSha256Line,
+  parseTargetsArg,
+  resolveHostTarget,
+  type ReleaseTargetId,
+  type ReleaseTargetSpec,
 }
 
 async function sha256File(filePath: string): Promise<string> {
@@ -194,6 +103,10 @@ async function main() {
     await $`bun install --os="*" --cpu="*" --libc="*" @opentui/core@${cliPkg.dependencies["@opentui/core"]} @opencode/pty@${cliPkg.dependencies["@opencode/pty"]}`
   }
 
+  const cliRequire = createRequire(path.join(cliDir, "package.json"))
+  const { createSolidTransformPlugin } = (await import(
+    cliRequire.resolve("@opentui/solid/bun-plugin")
+  )) as { createSolidTransformPlugin: () => BunPlugin }
   const solidPlugin = createSolidTransformPlugin()
   const modelsSnapshot = modelsSnapshotPlugin(await bundledModelsSnapshot())
 
