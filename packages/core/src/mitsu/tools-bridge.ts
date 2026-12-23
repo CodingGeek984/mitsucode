@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process"
 import { getGuardMode } from "./guardrails.js"
 import { getOpenSummary, mergeScanResults, type OpenFindingsSummary } from "./findings-store.js"
+import { resolveBinaryPath } from "./platform.js"
 import { createFindingId, type Finding } from "./scanner.js"
 import { checkActiveTargetScope } from "./target-scope.js"
 
@@ -49,17 +50,7 @@ export function isSupportedDiagnosticTool(name: string): name is DiagnosticToolN
 export function detectDiagnosticTools(
   whichImpl?: (bin: string) => string | undefined,
 ): ToolAvailability[] {
-  const resolveBin =
-    whichImpl ??
-    ((bin: string) => {
-      try {
-        const res = spawnSync("which", [bin], { encoding: "utf8", timeout: 2_000, shell: false })
-        if (res.status === 0 && res.stdout.trim()) return res.stdout.trim().split(/\r?\n/)[0]
-      } catch {
-        // ignore
-      }
-      return undefined
-    })
+  const resolveBin = whichImpl ?? ((bin: string) => resolveBinaryPath(bin))
 
   return DIAGNOSTIC_TOOLS.map((name) => {
     const resolved = resolveBin(name)

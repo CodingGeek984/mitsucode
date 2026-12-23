@@ -1,6 +1,6 @@
 import fs from "node:fs"
-import os from "node:os"
 import path from "node:path"
+import { resolveMitsuConfigDir } from "./platform.js"
 
 export type LocalLlmRuntime = "ollama" | "vllm" | "lmstudio"
 
@@ -27,13 +27,7 @@ export const DEFAULT_LOCAL_LLM_ENDPOINTS: readonly LocalLlmEndpoint[] = [
 ]
 
 export function localLlmConfigPath(configDir?: string): string {
-  const base =
-    configDir ??
-    process.env.MITSUCODE_CONFIG_DIR?.trim() ??
-    (process.env.XDG_CONFIG_HOME?.trim()
-      ? path.join(process.env.XDG_CONFIG_HOME.trim(), "mitsucode")
-      : path.join(os.homedir(), ".config", "mitsucode"))
-  return path.join(base, "local-llm.json")
+  return path.join(resolveMitsuConfigDir(configDir), "local-llm.json")
 }
 
 export function loadLocalLlmEndpoints(configDir?: string): LocalLlmEndpoint[] {

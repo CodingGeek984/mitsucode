@@ -1,6 +1,7 @@
 import { spawn, type ChildProcess } from "child_process"
 import fs from "fs"
 import path from "path"
+import { terminateProcessTree } from "./platform.js"
 import { buildSymbolMap, renderSymbolMapSlice } from "./symbol-map.js"
 
 export type LiveStatus = "stopped" | "starting" | "running" | "error"
@@ -553,21 +554,7 @@ export class LiveServerManager {
 }
 
 export function killProcessGroup(pid: number): void {
-  if (!pid || pid <= 0) return
-  try {
-    if (process.platform !== "win32") {
-      // Negative PID targets the entire process group
-      process.kill(-pid, "SIGTERM")
-    } else {
-      process.kill(pid, "SIGTERM")
-    }
-  } catch {
-    try {
-      process.kill(pid, "SIGTERM")
-    } catch {
-      // already exited
-    }
-  }
+  terminateProcessTree(pid)
 }
 
 export function formatLiveStatusBadge(state: LiveServerState): string | null {

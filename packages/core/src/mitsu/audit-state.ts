@@ -1,7 +1,7 @@
 import crypto from "node:crypto"
 import fs from "node:fs"
-import os from "node:os"
 import path from "node:path"
+import { resolveMitsuDataDir } from "./platform.js"
 import { maskSecret, type FindingSeverity } from "./scanner.js"
 
 export type AuditVulnStatus = "suspected" | "confirmed" | "resolved"
@@ -68,9 +68,7 @@ export function resolveAuditsDir(overrideDir?: string): string {
   if (overrideDir) return path.resolve(overrideDir)
   const envDir = process.env.MITSUCODE_AUDITS_DIR?.trim()
   if (envDir) return path.resolve(envDir)
-  const xdgData = process.env.XDG_DATA_HOME?.trim()
-  if (xdgData) return path.join(xdgData, "mitsucode", "audits")
-  return path.join(os.homedir(), ".local", "share", "mitsucode", "audits")
+  return resolveMitsuDataDir("audits")
 }
 
 export function sanitizeAuditName(raw: string): string {

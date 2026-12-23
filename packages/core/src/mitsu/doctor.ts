@@ -2,6 +2,7 @@ import fs from "node:fs"
 import path from "node:path"
 import { resolveAuditsDir } from "./audit-state.js"
 import { getFallbackConfig, resolveFallbackConfigDir } from "./fallback.js"
+import { resolvePreCommitHookPath } from "./precommit-hook.js"
 import { checkDockerStatus } from "./sandbox.js"
 import { detectDiagnosticTools, type ToolAvailability } from "./tools-bridge.js"
 import {
@@ -125,12 +126,13 @@ export async function runDoctor(
   const docker = checkDockerStatus()
 
   const gitDir = path.join(root, ".git")
-  const hookPath = path.join(gitDir, "hooks", "pre-commit")
+  const resolvedHookPath = resolvePreCommitHookPath(root)
+  const hookPath = resolvedHookPath ?? path.join(gitDir, "hooks", "pre-commit")
   let hookInstalled = false
   try {
     if (fs.existsSync(hookPath)) {
       const stat = fs.statSync(hookPath)
-      hookInstalled = Boolean(stat.mode & 0o111)
+      hookInstalled = process.platform === "win32" ? stat.isFile() : Boolean(stat.mode & 0o111)
     }
   } catch {
     hookInstalled = false

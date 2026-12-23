@@ -1,11 +1,11 @@
 import fs from "node:fs"
-import os from "node:os"
 import path from "node:path"
 import {
   DEFAULT_LOCAL_LLM_ENDPOINTS,
   probeLocalLlmEndpoint,
   type LocalLlmProbeResult,
 } from "./local-llm.js"
+import { resolveMitsuConfigDir } from "./platform.js"
 
 export type AgentTone = "direct" | "standard"
 
@@ -42,13 +42,7 @@ export const DIRECT_TONE_INSTRUCTIONS = [
 ].join("\n")
 
 export function agentConfigPath(configDir?: string): string {
-  const base =
-    configDir ??
-    process.env.MITSUCODE_CONFIG_DIR?.trim() ??
-    (process.env.XDG_CONFIG_HOME?.trim()
-      ? path.join(process.env.XDG_CONFIG_HOME.trim(), "mitsucode")
-      : path.join(os.homedir(), ".config", "mitsucode"))
-  return path.join(base, "agent.json")
+  return path.join(resolveMitsuConfigDir(configDir), "agent.json")
 }
 
 export function loadAgentConfig(configDir?: string): MitsuAgentConfig {

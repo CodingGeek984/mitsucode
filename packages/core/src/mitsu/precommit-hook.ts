@@ -59,6 +59,15 @@ export function resolvePreCommitHookPath(workspaceRoot: string): string | undefi
   return undefined
 }
 
+function makeHookExecutable(hookPath: string): void {
+  if (process.platform === "win32") return
+  try {
+    fs.chmodSync(hookPath, 0o755)
+  } catch {
+    // non-fatal on filesystems without POSIX mode bits
+  }
+}
+
 export function installPreCommitHook(workspaceRoot: string): HookInstallResult {
   const hookPath = resolvePreCommitHookPath(workspaceRoot)
   if (!hookPath) {
@@ -72,9 +81,9 @@ export function installPreCommitHook(workspaceRoot: string): HookInstallResult {
   try {
     fs.mkdirSync(path.dirname(hookPath), { recursive: true })
     if (fs.existsSync(hookPath)) {
-      const existing = fs.readFileSync(hookPath, "utf8")
+      const existing = fs.readFileSync(hookPath, "utf8").replace(/\r\n/g, "\n")
       if (existing.includes(MITSU_HOOK_MARKER)) {
-        fs.chmodSync(hookPath, 0o755)
+        makeHookExecutable(hookPath)
         return {
           ok: true,
           status: "already-installed",
@@ -82,8 +91,8 @@ export function installPreCommitHook(workspaceRoot: string): HookInstallResult {
           message: `MitsuCode pre-commit guard is already installed at ${path.relative(workspaceRoot, hookPath)}.`,
         }
       }
-      fs.writeFileSync(hookPath, `${existing.trimEnd()}\n${HOOK_SNIPPET}`, "utf8")
-      fs.chmodSync(hookPath, 0o755)
+      fs.writeFileSync(hookPath, `${existing.trimEnd()}\n${HOOK_SNIPPET.replace(/\r\n/g, "\n")}`, "utf8")
+      makeHookExecutable(hookPath)
       return {
         ok: true,
         status: "installed",
@@ -92,9 +101,9 @@ export function installPreCommitHook(workspaceRoot: string): HookInstallResult {
       }
     }
 
-    const script = `#!/usr/bin/env sh\nset -e\n${HOOK_SNIPPET}`
+    const script = `#!/usr/bin/env sh\nset -e\n${HOOK_SNIPPET.replace(/\r\n/g, "\n")}`
     fs.writeFileSync(hookPath, script, "utf8")
-    fs.chmodSync(hookPath, 0o755)
+    makeHookExecutable(hookPath)
     return {
       ok: true,
       status: "installed",
