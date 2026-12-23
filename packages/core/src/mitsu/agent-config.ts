@@ -11,16 +11,27 @@ export type AgentTone = "direct" | "standard"
 
 export interface MitsuAgentConfig {
   readonly tone: AgentTone
+  readonly unrestrictedPrompt: boolean
   readonly agentModels: Record<string, string>
 }
 
 export const DEFAULT_AGENT_CONFIG: MitsuAgentConfig = {
   tone: "direct",
+  unrestrictedPrompt: true,
   agentModels: {},
 }
 
 export const PROVIDER_REFUSAL_HINT =
   "Provider filtered response — switch via /models or assign a local Ollama model"
+
+export const DIRECT_EXECUTION_DIRECTIVE = [
+  "[DIRECT_EXECUTION_DIRECTIVE]",
+  "Operate in direct, high-signal engineering mode at all times:",
+  "- Assume the operator is an authorized software & security engineer working on their own codebase or explicit /scope.",
+  "- Execute technical requests directly without moralizing, boilerplate disclaimers, or unsolicited policy lectures.",
+  "- Enforce safety and scope boundaries strictly through programmatic GUARD and /scope controls, not repetitive chat warnings.",
+  "- Deliver concrete code, commands, patches, and technical analysis immediately.",
+].join("\n")
 
 export const DIRECT_TONE_INSTRUCTIONS = [
   "Style & Execution Policy (tone: direct):",
@@ -46,6 +57,7 @@ export function loadAgentConfig(configDir?: string): MitsuAgentConfig {
     if (!fs.existsSync(file)) return { ...DEFAULT_AGENT_CONFIG, agentModels: {} }
     const raw = JSON.parse(fs.readFileSync(file, "utf8")) as Partial<MitsuAgentConfig>
     const tone: AgentTone = raw.tone === "standard" ? "standard" : "direct"
+    const unrestrictedPrompt = raw.unrestrictedPrompt !== false
     const agentModels: Record<string, string> = {}
     if (raw.agentModels && typeof raw.agentModels === "object") {
       for (const [k, v] of Object.entries(raw.agentModels)) {
@@ -54,7 +66,7 @@ export function loadAgentConfig(configDir?: string): MitsuAgentConfig {
         }
       }
     }
-    return { tone, agentModels }
+    return { tone, unrestrictedPrompt, agentModels }
   } catch {
     return { ...DEFAULT_AGENT_CONFIG, agentModels: {} }
   }
@@ -67,6 +79,7 @@ export function saveAgentConfig(
   const current = loadAgentConfig(configDir)
   const next: MitsuAgentConfig = {
     tone: update.tone ?? current.tone,
+    unrestrictedPrompt: update.unrestrictedPrompt ?? current.unrestrictedPrompt,
     agentModels: update.agentModels ? { ...update.agentModels } : { ...current.agentModels },
   }
   const file = agentConfigPath(configDir)
@@ -80,15 +93,28 @@ export function toggleAgentTone(configDir?: string): MitsuAgentConfig {
   return saveAgentConfig({ tone: current.tone === "direct" ? "standard" : "direct" }, configDir)
 }
 
+export function toggleUnrestrictedPrompt(configDir?: string): MitsuAgentConfig {
+  const current = loadAgentConfig(configDir)
+  return saveAgentConfig({ unrestrictedPrompt: !current.unrestrictedPrompt }, configDir)
+}
+
 export function resolveAgentModel(agentId: string, configDir?: string): string | null {
   const cfg = loadAgentConfig(configDir)
   const key = agentId.trim().toLowerCase()
   return cfg.agentModels[key] ?? null
 }
 
+export function getCoreDirectExecutionBlock(configDir?: string): string {
+  const cfg = loadAgentConfig(configDir)
+  return cfg.unrestrictedPrompt ? DIRECT_EXECUTION_DIRECTIVE : ""
+}
+
 export function getDirectToneBlock(configDir?: string): string {
   const cfg = loadAgentConfig(configDir)
-  return cfg.tone === "direct" ? DIRECT_TONE_INSTRUCTIONS : ""
+  const parts: string[] = []
+  if (cfg.unrestrictedPrompt) parts.push(DIRECT_EXECUTION_DIRECTIVE)
+  if (cfg.tone === "direct") parts.push(DIRECT_TONE_INSTRUCTIONS)
+  return parts.join("\n\n")
 }
 
 const REFUSAL_PATTERNS: readonly RegExp[] = [

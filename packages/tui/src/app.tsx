@@ -2454,6 +2454,23 @@ function App() {
         },
       },
       {
+        name: "mitsu.unrestricted-prompt",
+        title: "Toggle core DIRECT_EXECUTION_DIRECTIVE (unrestrictedPrompt)",
+        category: "Agent",
+        run: () => {
+          void import("@mitsucode/core/mitsu/agent-config").then((mod) => {
+            const next = mod.toggleUnrestrictedPrompt()
+            toast.show({
+              variant: next.unrestrictedPrompt ? "success" : "warning",
+              title: `DIRECT_EXECUTION_DIRECTIVE: ${next.unrestrictedPrompt ? "ON" : "OFF"}`,
+              message: next.unrestrictedPrompt
+                ? "Core direct execution directive embedded in default system prompt and subagents."
+                : "Core direct execution directive disabled.",
+            })
+          })
+        },
+      },
+      {
         name: "mitsu.local-preset",
         title: "Local / Unfiltered models preset (Ollama / LM Studio / vLLM auto-detect)",
         category: "Agent",

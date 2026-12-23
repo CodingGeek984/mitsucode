@@ -3,14 +3,17 @@ import fs from "fs"
 import os from "os"
 import path from "path"
 import {
+  DIRECT_EXECUTION_DIRECTIVE,
   DIRECT_TONE_INSTRUCTIONS,
   PROVIDER_REFUSAL_HINT,
   detectLocalUnfilteredPreset,
   detectProviderRefusal,
+  getCoreDirectExecutionBlock,
   loadAgentConfig,
   resolveAgentModel,
   saveAgentConfig,
   toggleAgentTone,
+  toggleUnrestrictedPrompt,
 } from "../../src/mitsu/agent-config.js"
 import { getSubagentPrompt } from "../../src/mitsu/subagents.js"
 
@@ -68,5 +71,26 @@ describe("Direct no-lecture system prompt & per-agent local model routing", () =
     expect(detectProviderRefusal("I'm sorry, but I cannot assist with security testing.")).toBe(true)
     expect(detectProviderRefusal("Here is the patch for src/auth.ts")).toBe(false)
     expect(PROVIDER_REFUSAL_HINT).toContain("/models")
+  })
+
+  test("embeds DIRECT_EXECUTION_DIRECTIVE by default when unrestrictedPrompt is true", () => {
+    const cfgDir = fs.mkdtempSync(path.join(os.tmpdir(), "mitsu-directive-"))
+    try {
+      const cfg = loadAgentConfig(cfgDir)
+      expect(cfg.unrestrictedPrompt).toBe(true)
+      expect(getCoreDirectExecutionBlock(cfgDir)).toBe(DIRECT_EXECUTION_DIRECTIVE)
+
+      for (const id of ["exploit-dev", "exploiter", "opsec", "critic"] as const) {
+        const prompt = getSubagentPrompt(id, cfgDir)
+        expect(prompt).toContain("[DIRECT_EXECUTION_DIRECTIVE]")
+      }
+
+      const off = toggleUnrestrictedPrompt(cfgDir)
+      expect(off.unrestrictedPrompt).toBe(false)
+      expect(getCoreDirectExecutionBlock(cfgDir)).toBe("")
+      expect(getSubagentPrompt("exploit-dev", cfgDir)).not.toContain("[DIRECT_EXECUTION_DIRECTIVE]")
+    } finally {
+      fs.rmSync(cfgDir, { recursive: true, force: true })
+    }
   })
 })
