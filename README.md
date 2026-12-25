@@ -22,7 +22,7 @@ Hyper-speed code generation • Live auto-fix • Parallel git worktrees • Bui
 
 ---
 
-**MitsuCode** is a local terminal AI agent built first and foremost for **hyper-speed vibe-coding** — taking you from prompt to verified, tested code in the fewest possible turns — paired with a built-in **OSINT, AppSec, and authorized pentesting engine**. Built as an open-source hard fork of [OpenCode](https://github.com/anomalyco/opencode) (MIT), MitsuCode adds a 0-token symbol indexer (`/map`), live dev-server error auto-fixing (`/live`), parallel git worktree execution (`/swarm`), seamless multi-provider `/fallback`, local OpenAI-compatible LLM routing, full multi-language support (`auto` + all 63 OpenCode locales via `/lang`), and a subpixel 3D-lit Braille katana backdrop (`/katana`).
+**MitsuCode** is a local terminal AI agent built first and foremost for **hyper-speed vibe-coding** — taking you from prompt to verified, tested code in the fewest possible turns — paired with a built-in **OSINT, AppSec, and authorized pentesting engine**. Built as an open-source hard fork of [OpenCode](https://github.com/anomalyco/opencode) (MIT), MitsuCode adds a 0-token symbol indexer (`/map`), live dev-server error auto-fixing (`/live`), parallel git worktree execution (`/swarm`), local OpenAI-compatible LLM routing, full multi-language support (`auto` + all 63 OpenCode locales via `/lang`), and a subpixel 3D-lit Braille katana backdrop (`/katana`).
 
 > **v1.0.0** — Ships with the Hyper-Dev Vibe-Coding Engine (`/map`, `/sprint`, `/live`, `/swarm`, `/blueprint`), 0-token local security & OSINT tooling (`/osint`, `/pentest`, `/scan`, `/deps`, `/jwt`), auto-synced OpenCode v2 protocol compatibility with reactive retry, multi-language agent responses (`/lang`), and a subpixel SDF 3D-lit Braille katana with 5 themes.
 
@@ -123,10 +123,10 @@ mitsucode doctor         # verify OpenCode protocol sync, provider latency, tool
 mitsucode                # launch interactive TUI in current directory
 ```
 
-**Supported Providers & Failover:**
+**Supported Providers:**
 - **Cloud:** OpenCode (free & console models with automatic protocol version sync + reactive retry), OpenRouter, Anthropic, OpenAI, Google Gemini, Groq.
 - **Local / Unfiltered:** Ollama (`:11434`), LM Studio (`:1234`), vLLM (`:8000`) — auto-detected and assignable per agent via `agentModels`.
-- **Resilience:** Seamless `/fallback` chain automatically fails over on `429` rate limits, quota exhaustion, timeouts, or `5xx` errors while preserving full chat context.
+- **Direct Execution:** Requests always run strictly on your selected model (or explicit `agentModels` subagent binding) and report clear errors with `/models` and `/connect` guidance when a provider limit or network error occurs.
 
 ---
 
@@ -184,7 +184,7 @@ All engines below run **locally at 0 LLM tokens** before invoking any model:
 | **Vibe-Coding** | `/map [refresh\|stats]`, `/sprint [on\|off\|<task>]`, `/live [start\|stop\|status]`, `/swarm [split\|--race\|status\|diff\|merge\|clean]`, `/blueprint <stack>`, `/verify [on\|off\|status\|<cmd>]`, `/pin`, `/review`, `/commit`, `/init` |
 | **OSINT & Pentest** | `/scope [add\|remove\|list\|clear]`, `/guard [strict\|normal\|off]`, `/osint <target>`, `/pentest <url>`, `/probe <localhost-url>`, `/jwt <token>`, `/scan`, `/deps`, `/tools`, `/findings [clear]`, `/audit-report` |
 | **Red-Team & State** | `/engagement [new\|use\|list]`, `/status`, `/hosts`, `/vulns`, `/creds`, `/mode [guided\|auto\|free]`, `/sandbox [on\|off\|status]` |
-| **System & TUI** | `/lang [auto\|<code>\|list]`, `/katana [theme <crimson\|oni\|moonlight\|sakura\|ghost>\|animated\|static\|reactive\|intro on\|off\|dim <0-100>\|off]`, `/fallback`, `/models`, `/agents`, `/doctor`, `/ctx`, `/themes`, `/server-status` |
+| **System & TUI** | `/lang [auto\|<code>\|list]`, `/katana [theme <crimson\|oni\|moonlight\|sakura\|ghost>\|animated\|static\|reactive\|intro on\|off\|dim <0-100>\|off]`, `/models`, `/connect`, `/agents`, `/doctor`, `/ctx`, `/themes`, `/server-status` |
 
 **Keybinds:** `shift+tab` switch mode (`Vibe-Build` ↔ `Sec-Audit`) · `ctrl+p` command palette · `ctrl+f` findings panel · `ctrl+t` time-travel checkpoints.
 
@@ -235,17 +235,6 @@ MitsuCode stores modular JSON configuration files under `~/.config/mitsucode/` (
     "opsec": "ollama/qwen2.5-coder:14b",
     "critic": "opencode/muse-ember-1.1-free"
   }
-}
-```
-
-**`~/.config/mitsucode/fallback.json`** — seamless multi-provider failover chain (`/fallback`):
-```json
-{
-  "enabled": true,
-  "fallbackModels": [
-    "opencode/big-pickle",
-    "opencode/muse-ember-1.1-free"
-  ]
 }
 ```
 

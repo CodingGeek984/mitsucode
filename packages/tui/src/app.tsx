@@ -126,12 +126,6 @@ import {
   triggerKatanaEvent,
   type BackdropMode,
 } from "@mitsucode/core/mitsu/backdrop"
-import {
-  executeFallbackCommand,
-  getFallbackConfig,
-  setFallbackConfig,
-  subscribeFallbackConfig,
-} from "@mitsucode/core/mitsu/fallback"
 import { formatPinsReport, pinFile, unpinFile } from "@mitsucode/core/mitsu/context-pins"
 import {
   evaluateVerifyLoopStep,
@@ -838,12 +832,6 @@ function App() {
   onCleanup(
     subscribeBackdropConfig((cfg) => {
       setBackdropEnabled(cfg.theme !== "none")
-    }),
-  )
-  const [fallbackEnabled, setFallbackEnabled] = createSignal(getFallbackConfig().enabled)
-  onCleanup(
-    subscribeFallbackConfig((cfg) => {
-      setFallbackEnabled(cfg.enabled)
     }),
   )
   const [autoVerifyEnabled, setAutoVerifyEnabled] = createSignal(getVerifyConfig().autoVerify)
@@ -1833,7 +1821,7 @@ function App() {
         category: "System",
         run: () => {
           const dir = location.ref?.directory ?? data.location.default()?.directory ?? process.cwd()
-          toast.show({ variant: "info", title: "Running /doctor...", message: "Checking providers, fallback, tools, Docker & hooks." })
+          toast.show({ variant: "info", title: "Running /doctor...", message: "Checking providers, tools, Docker & hooks." })
           void import("@mitsucode/core/mitsu/doctor")
             .then(async (mod) => {
               const report = await mod.runDoctor(dir)
@@ -2740,43 +2728,6 @@ function App() {
         }))
       })(),
       {
-        name: "mitsu.fallback",
-        title: "Provider auto-fallback (status | on | off | add <provider/model> | remove <provider/model> | reset)",
-        slash: { name: "fallback", arguments: true as const },
-        category: "System",
-        run: (input?: string) => {
-          const activeLoc = location.ref ?? data.location.default()
-          const models = activeLoc ? data.location.model.list(activeLoc) : []
-          const current = local.model.current()
-          const res = executeFallbackCommand(input, {
-            available: models,
-            primary: current ? { providerID: current.providerID, id: current.modelID } : undefined,
-          })
-          toast.show({
-            variant: res.variant,
-            title: res.title,
-            message: res.message,
-            duration: 8000,
-          })
-        },
-      },
-      {
-        name: "mitsu.fallback.toggle",
-        title: fallbackEnabled() ? "Disable provider auto-fallback" : "Enable provider auto-fallback",
-        category: "System",
-        run: () => {
-          const next = setFallbackConfig({ enabled: !fallbackEnabled() })
-          toast.show({
-            variant: next.enabled ? "success" : "warning",
-            title: `Fallback: ${next.enabled ? "ON" : "OFF"}`,
-            message: next.enabled
-              ? "Seamless provider auto-fallback enabled."
-              : "Provider auto-fallback disabled.",
-          })
-          dialog.clear()
-        },
-      },
-      {
         name: "mitsu.katana",
         title: "Katana SDF backdrop (/katana [theme <crimson|oni|moonlight|sakura|ghost>|animated|static|reactive|intro on|off|dim <0-100>|off])",
         slash: { name: "katana", arguments: true as const },
@@ -3048,17 +2999,6 @@ function App() {
     setOpenSessions((sessions) =>
       sessions.map((session) => (session.id !== evt.data.sessionID ? session : moveOpenSession(session, evt))),
     )
-  })
-
-  event.on("session.synthetic", (evt) => {
-    const meta = evt.data.metadata
-    if (!meta || meta.notice !== "mitsu.fallback") return
-    toast.show({
-      variant: "info",
-      title: "Provider Fallback",
-      message: evt.data.description ?? evt.data.text,
-      duration: 7000,
-    })
   })
 
   event.on("session.deleted", (evt) => {

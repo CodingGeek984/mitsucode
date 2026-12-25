@@ -17,12 +17,7 @@ import { SessionModelRequest } from "../model-request.js"
 import { SessionSchema } from "../schema.js"
 import { legacyNames, toSessionError } from "../to-session-error.js"
 import { SessionUsage } from "../usage.js"
-import {
-  classifyFallbackReason,
-  isTpmLimitError,
-  isTpmOrRequestTooLargeError,
-  type FallbackReason,
-} from "../../mitsu/fallback.js"
+import { isTpmLimitError, isTpmOrRequestTooLargeError } from "../../mitsu/provider-errors.js"
 import { SessionRunnerModel } from "./model.js"
 import { createStreamEventPublisher } from "./publish-stream-event.js"
 import { SessionRunnerRetry } from "./retry.js"
@@ -33,11 +28,6 @@ export type Outcome = Data.TaggedEnum<{
     readonly error: SessionError.Error
     readonly decision: SessionRunnerRetry.Decision
     readonly freshAssistant?: boolean
-  }
-  Fallback: {
-    readonly cause: AIError
-    readonly error: SessionError.Error
-    readonly reason: FallbackReason
   }
   RecoverFull: {}
   CompactPayload: {}
@@ -81,9 +71,7 @@ interface Input {
   readonly recoverMedia?: (failure: AIError, request: LLMRequest) => Effect.Effect<boolean>
   /** Records that the route rejects empty thinking signatures, so the retry drops unsigned thinking. */
   readonly recoverSignature: Effect.Effect<boolean>
-  /** Whether a fallback model is available to retry this step before any output has been emitted. */
-  readonly canFallback?: (cause: AIError, reason: FallbackReason) => Effect.Effect<boolean>
-  /** Formats a terminal failure error when previous fallback models were already attempted in this step. */
+  /** Formats a terminal model failure into a concise error with model context and switch hint. */
   readonly formatFinalError?: (error: SessionError.Error, cause: AIError) => SessionError.Error
 }
 
@@ -393,18 +381,6 @@ export const make = Effect.gen(function* () {
           // Retry state projects onto the existing assistant, even before it has produced output.
           yield* publisher.startAssistant()
           return Outcome.Retry({ error: llmError, decision: retry })
-        }
-        const fallbackReason =
-          !recorded.outputStarted && llmFailure && !retry?.retry ? classifyFallbackReason(llmFailure) : undefined
-        if (
-          llmFailure &&
-          llmError &&
-          fallbackReason !== undefined &&
-          !recorded.outputStarted &&
-          input.canFallback !== undefined &&
-          (yield* restore(input.canFallback(llmFailure, fallbackReason)))
-        ) {
-          return Outcome.Fallback({ cause: llmFailure, error: llmError, reason: fallbackReason })
         }
         const finalError =
           llmError && llmFailure && input.formatFinalError ? input.formatFinalError(llmError, llmFailure) : llmError

@@ -640,7 +640,7 @@ const Root = Spec.make(
       },
     }),
     Spec.make("doctor", {
-      description: "Run MitsuCode v1.0.0 self-diagnostics (version, providers latency, fallback, tools, Docker sandbox, pre-commit hook)",
+      description: "Run MitsuCode v1.0.0 self-diagnostics (version, providers latency, tools, Docker sandbox, pre-commit hook)",
       params: {
         directory: Argument.String("directory").pipe(
           Argument.withDescription("Workspace directory to inspect (defaults to current working directory)"),

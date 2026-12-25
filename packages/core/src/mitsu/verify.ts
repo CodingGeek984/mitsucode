@@ -1,7 +1,7 @@
 import { spawnSync } from "child_process"
 import fs from "fs"
 import path from "path"
-import { resolveFallbackConfigDir } from "./fallback.js"
+import { resolveMitsuConfigDir } from "./provider-errors.js"
 import { MITSU_MD_FILENAME } from "./project-init.js"
 
 export const MAX_VERIFY_ITERATIONS = 3
@@ -53,7 +53,7 @@ const listeners = new Set<(config: VerifyConfig) => void>()
 const loopIterations = new Map<string, number>()
 
 export function resolveVerifyConfigPath(configDir?: string): string {
-  return path.join(resolveFallbackConfigDir(configDir), "verify.json")
+  return path.join(resolveMitsuConfigDir(configDir), "verify.json")
 }
 
 export function getVerifyConfig(configDir?: string): VerifyConfig {

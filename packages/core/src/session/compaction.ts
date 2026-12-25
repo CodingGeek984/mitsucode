@@ -37,7 +37,7 @@ import { SessionRecentText } from "./recent-text.js"
 import { SessionStore } from "./store.js"
 import { contentFilterError, toSessionError } from "./to-session-error.js"
 import { SessionUsage } from "./usage.js"
-import { isTpmLimitError } from "../mitsu/fallback.js"
+import { isTpmLimitError } from "../mitsu/provider-errors.js"
 
 export type Settings = {
   auto: boolean

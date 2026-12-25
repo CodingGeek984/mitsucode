@@ -1,8 +1,6 @@
 export * as SessionRunnerLLM from "./llm.js"
 
 import { Message } from "@mitsucode/ai/effect"
-import { Model } from "@mitsucode/schema/model"
-import { Provider } from "@mitsucode/schema/provider"
 import { and, desc, eq, inArray, sql } from "drizzle-orm"
 import { Cause, Effect, Exit, FiberMap, Layer } from "effect"
 import { Database } from "../../database/database.js"
@@ -40,20 +38,11 @@ import { aiClient } from "../../effect/app-node-platform.js"
 import { StepFailedError } from "../error.js"
 import { SessionRunnerRetry } from "./retry.js"
 import { SessionStep } from "./step.js"
-import type { SessionRunnerModel } from "./model.js"
 import {
-  applySafeFallbackLimits,
-  classifyFallbackReason,
-  formatExhaustedFallbackError,
-  formatFallbackNotice,
-  formatModelKey,
-  getModelCooldown,
+  formatModelFailureError,
   isTpmLimitError,
   isTpmOrRequestTooLargeError,
-  markModelCooldown,
-  selectNextFallbackModel,
-  type FallbackAttemptFailure,
-} from "../../mitsu/fallback.js"
+} from "../../mitsu/provider-errors.js"
 import { isLowTpmProvider, type CompactPayloadLevel } from "../../mitsu/tool-scoping.js"
 import { PersistentPty } from "../../persistent-pty/index.js"
 import { ToolOutput } from "../../tool-output.js"
@@ -347,12 +336,8 @@ const layer = Layer.effect(
     ) {
       const sessionID = first.session.id
       let assistantMessageID = SessionMessage.ID.create()
-      let retry = yield* SessionRunnerRetry.make(bus, sessionID)
+      const retry = yield* SessionRunnerRetry.make(bus, sessionID)
       const primaryRef = first.model.ref
-      const primaryKey = formatModelKey(primaryRef.providerID, primaryRef.id)
-      const attemptedModels = new Set<string>([primaryKey])
-      const fallbackFailures: FallbackAttemptFailure[] = []
-      let activeFallbackModel: SessionRunnerModel.Resolved | undefined
       let compactLevel: CompactPayloadLevel = isLowTpmProvider(primaryRef.providerID, primaryRef.id) ? "compact" : "none"
       let initial: SessionContext.Loaded | undefined = first
       let recoverOverflow = true
@@ -361,62 +346,13 @@ const layer = Layer.effect(
       let recoverContinuation = true
       let retryAttempt: number | undefined
       let compactedSinceStep = false
-
-      // If the primary model is currently on cooldown from a recent quota/rate-limit failure,
-      // route directly to the first healthy fallback model instead of hitting the exhausted slot again.
-      const primaryCooldown = getModelCooldown(primaryKey)
-      if (primaryCooldown !== undefined) {
-        const available = yield* context.availableModels()
-        const candidate = selectNextFallbackModel({
-          available,
-          primary: { providerID: primaryRef.providerID, id: primaryRef.id },
-          attempted: attemptedModels,
-        })
-        if (candidate) {
-          const ref = Model.Ref.make({
-            providerID: Provider.ID.make(candidate.providerID),
-            id: Model.ID.make(candidate.modelID),
-          })
-          const resolved = yield* context
-            .resolveModel({ ...first.session, model: ref }, { kind: "primary", agent: first.agent.id })
-            .pipe(Effect.result)
-          if (resolved._tag === "Success") {
-            const resolvedNext = applySafeFallbackLimits(resolved.success)
-            attemptedModels.add(candidate.key)
-            activeFallbackModel = resolvedNext
-            compactLevel = isLowTpmProvider(resolvedNext.ref.providerID, resolvedNext.ref.id) ? "compact" : "none"
-            const nextKey = formatModelKey(resolvedNext.ref.providerID, resolvedNext.ref.id)
-            const notice = formatFallbackNotice(nextKey, primaryCooldown.reason)
-            yield* Effect.logWarning("primary model on cooldown; routing directly to fallback", {
-              sessionID,
-              from: primaryKey,
-              to: nextKey,
-              reason: primaryCooldown.reason,
-              remainingMs: primaryCooldown.remainingMs,
-            })
-            yield* bus.publish(SessionEvent.Synthetic, {
-              sessionID,
-              text: notice,
-              description: notice,
-              metadata: {
-                notice: "mitsu.fallback",
-                mitsuNotice: true,
-                from: primaryKey,
-                to: nextKey,
-                reason: primaryCooldown.reason,
-              },
-            })
-          }
-        }
-      }
       while (true) {
         // Reuse boundary preparation once; retries refresh context without delivering more input.
-        const loadedRaw =
+        const checked =
           initial ??
           (yield* prepareContext(sessionID).pipe(
             Effect.flatMap(retryAttempt === undefined ? loadContext : context.load),
           ))
-        const checked = activeFallbackModel ? { ...loadedRaw, model: activeFallbackModel } : loadedRaw
         initial = undefined
         const checkedEstimate = SessionCompaction.estimatePrompt(checked)
         const compacted = yield* compaction.compact({ reason: "auto", context: checked, estimate: checkedEstimate })
@@ -543,32 +479,7 @@ const layer = Layer.effect(
               signatures.reject(loaded.model)
               return true
             }),
-            canFallback: () =>
-              Effect.gen(function* () {
-                const available = yield* context.availableModels()
-                return (
-                  selectNextFallbackModel({
-                    available,
-                    primary: { providerID: primaryRef.providerID, id: primaryRef.id },
-                    attempted: attemptedModels,
-                  }) !== undefined
-                )
-              }),
-            formatFinalError: (error, cause) => {
-              const reason = classifyFallbackReason(cause) ?? "unavailable"
-              const currentKey = formatModelKey(loaded.model.ref.providerID, loaded.model.ref.id)
-              if (reason === "quota" || reason === "rate-limit") {
-                markModelCooldown(currentKey, reason)
-              }
-              if (fallbackFailures.length === 0) return error
-              return {
-                ...error,
-                message: formatExhaustedFallbackError([
-                  ...fallbackFailures,
-                  { model: currentKey, reason, message: error.message },
-                ]),
-              }
-            },
+            formatFinalError: (error, cause) => formatModelFailureError(loaded.model.ref, error, cause),
           })
           .pipe(Effect.provideService(Environment.CurrentWorkingDirectory, activeCwd))
         retryAttempt = undefined
@@ -597,87 +508,6 @@ const layer = Layer.effect(
                 ),
               )
             if (outcome.freshAssistant) assistantMessageID = SessionMessage.ID.create()
-          }),
-          Fallback: Effect.fn("SessionRunner.fallback")(function* (outcome) {
-            const failedKey = formatModelKey(loaded.model.ref.providerID, loaded.model.ref.id)
-            markModelCooldown(failedKey, outcome.reason)
-            fallbackFailures.push({
-              model: failedKey,
-              reason: outcome.reason,
-              message: outcome.error.message,
-            })
-            const available = yield* context.availableModels()
-            let resolvedNext: SessionRunnerModel.Resolved | undefined
-            while (true) {
-              const candidate = selectNextFallbackModel({
-                available,
-                primary: { providerID: primaryRef.providerID, id: primaryRef.id },
-                attempted: attemptedModels,
-              })
-              if (!candidate) break
-              attemptedModels.add(candidate.key)
-              const ref = Model.Ref.make({
-                providerID: Provider.ID.make(candidate.providerID),
-                id: Model.ID.make(candidate.modelID),
-              })
-              const resolved = yield* context
-                .resolveModel({ ...loaded.session, model: ref }, { kind: "primary", agent: loaded.agent.id })
-                .pipe(Effect.result)
-              if (resolved._tag === "Success") {
-                resolvedNext = applySafeFallbackLimits(resolved.success)
-                break
-              }
-              fallbackFailures.push({
-                model: candidate.key,
-                reason: "unavailable",
-                message: toSessionError(resolved.failure).message,
-              })
-            }
-            if (!resolvedNext) {
-              const exhaustedError = {
-                ...outcome.error,
-                message: formatExhaustedFallbackError(fallbackFailures),
-              }
-              yield* bus.publish(SessionEvent.Step.Started, {
-                sessionID,
-                assistantMessageID,
-                agent: loaded.agent.id,
-                model: loaded.model.ref,
-                started: Date.now(),
-                ...(loaded.model.credentialID === undefined ? {} : { credentialID: loaded.model.credentialID }),
-              })
-              yield* bus.publish(SessionEvent.Step.Failed, {
-                sessionID,
-                assistantMessageID,
-                error: exhaustedError,
-              })
-              return yield* new StepFailedError({ error: exhaustedError })
-            }
-            const nextKey = formatModelKey(resolvedNext.ref.providerID, resolvedNext.ref.id)
-            const notice = formatFallbackNotice(nextKey, outcome.reason)
-            yield* Effect.logWarning("switching to fallback model", {
-              sessionID,
-              from: failedKey,
-              to: nextKey,
-              reason: outcome.reason,
-            })
-            yield* bus.publish(SessionEvent.Synthetic, {
-              sessionID,
-              text: notice,
-              description: notice,
-              metadata: {
-                notice: "mitsu.fallback",
-                mitsuNotice: true,
-                from: failedKey,
-                to: nextKey,
-                reason: outcome.reason,
-              },
-            })
-            activeFallbackModel = resolvedNext
-            compactLevel = isLowTpmProvider(resolvedNext.ref.providerID, resolvedNext.ref.id) ? "compact" : "none"
-            assistantMessageID = SessionMessage.ID.create()
-            retry = yield* SessionRunnerRetry.make(bus, sessionID)
-            initial = { ...loaded, model: resolvedNext }
           }),
           OutputLimit: Effect.fn("SessionRunner.continueOutputLimit")(function* (outcome) {
             // The current response is included. User input or any other finish breaks the streak.

@@ -1,7 +1,7 @@
 import fs from "node:fs"
 import path from "node:path"
 import { resolveAuditsDir } from "./audit-state.js"
-import { getFallbackConfig, resolveFallbackConfigDir } from "./fallback.js"
+import { resolveMitsuConfigDir } from "./provider-errors.js"
 import { resolvePreCommitHookPath } from "./precommit-hook.js"
 import { checkDockerStatus } from "./sandbox.js"
 import { detectDiagnosticTools, type ToolAvailability } from "./tools-bridge.js"
@@ -32,10 +32,6 @@ export interface DoctorReport {
     readonly workspaceMitsuDir: string
   }
   readonly providers: readonly ProviderLatencyCheck[]
-  readonly fallback: {
-    readonly enabled: boolean
-    readonly models: readonly string[]
-  }
   readonly tools: readonly ToolAvailability[]
   readonly docker: {
     readonly available: boolean
@@ -121,7 +117,6 @@ export async function runDoctor(
         timeoutMs: Math.max(timeoutMs, 3_000),
       })
 
-  const fallbackCfg = getFallbackConfig()
   const tools = detectDiagnosticTools()
   const docker = checkDockerStatus()
 
@@ -143,15 +138,11 @@ export async function runDoctor(
     opencodeProtocol,
     coldStartMs: Math.max(1, Math.round(performance.now() - startMs)),
     paths: {
-      configDir: resolveFallbackConfigDir(),
+      configDir: resolveMitsuConfigDir(),
       auditsDir: resolveAuditsDir(),
       workspaceMitsuDir: path.join(root, ".mitsucode"),
     },
     providers,
-    fallback: {
-      enabled: fallbackCfg.enabled,
-      models: fallbackCfg.fallbackModels,
-    },
     tools,
     docker,
     preCommitHook: {
@@ -172,7 +163,6 @@ export function formatDoctorReport(report: DoctorReport): string {
     `Config Dir     : ${report.paths.configDir}`,
     `Audits Dir     : ${report.paths.auditsDir}`,
     `Workspace Dir  : ${report.paths.workspaceMitsuDir}`,
-    `Fallback Chain : ${report.fallback.enabled ? (report.fallback.models.length ? report.fallback.models.join(" -> ") : "auto") : "OFF"}`,
     `Docker Sandbox : ${report.docker.available ? `OK (${report.docker.version})` : report.docker.message}`,
     `Git Pre-Commit : ${!report.preCommitHook.gitRepo ? "not a git repo" : report.preCommitHook.installed ? "installed & executable" : "not installed (run /guard hook install)"}`,
     "",
@@ -195,6 +185,6 @@ export function formatDoctorToast(report: DoctorReport): { readonly title: strin
   const availTools = report.tools.filter((t) => t.available).length
   return {
     title: `MitsuCode Doctor v${report.version} (${report.coldStartMs}ms)`,
-    message: `Providers: ${upProviders}/${report.providers.length} · Tools: ${availTools}/${report.tools.length} · Docker: ${report.docker.available ? "OK" : "OFF"} · Hook: ${report.preCommitHook.installed ? "ON" : "OFF"} · Fallback: ${report.fallback.enabled ? "ON" : "OFF"}`,
+    message: `Providers: ${upProviders}/${report.providers.length} · Tools: ${availTools}/${report.tools.length} · Docker: ${report.docker.available ? "OK" : "OFF"} · Hook: ${report.preCommitHook.installed ? "ON" : "OFF"}`,
   }
 }

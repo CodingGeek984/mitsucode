@@ -1,6 +1,6 @@
 import fs from "fs"
 import path from "path"
-import { resolveFallbackConfigDir } from "./fallback.js"
+import { resolveMitsuConfigDir } from "./provider-errors.js"
 import { getCurrentGitBranch, getWorkingDiff } from "./git-workflow.js"
 
 export interface SlashMacro {
@@ -22,7 +22,7 @@ export interface MacroRenderContext {
 const VALID_MACRO_NAME_RE = /^[a-z0-9][a-z0-9_-]{0,47}$/i
 
 export function resolveGlobalMacrosDir(configDir?: string): string {
-  return path.join(resolveFallbackConfigDir(configDir), "commands")
+  return path.join(resolveMitsuConfigDir(configDir), "commands")
 }
 
 export function resolveProjectMacrosDir(workspaceRoot: string): string {
