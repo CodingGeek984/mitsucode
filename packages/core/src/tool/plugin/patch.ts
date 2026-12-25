@@ -22,6 +22,7 @@ import {
 } from "../../mitsu/scope.js"
 import { recordModifiedFile } from "../../mitsu/auto-audit.js"
 import { recordFileBeforeMutation } from "../../mitsu/checkpoints.js"
+import { captureAfterFileMutation, captureBeforeFileMutation } from "../../mitsu/undo.js"
 import DESCRIPTION from "../patch.txt"
 import GRAMMAR from "../patch-grammar.txt"
 import { fileDiff } from "./file-diff.js"
@@ -275,6 +276,12 @@ export const Plugin = {
                         Effect.as(true),
                         Effect.orElseSucceed(() => false),
                       ))
+                    try {
+                      captureBeforeFileMutation(location.directory, change.target.absolute)
+                      if (moveTarget) captureBeforeFileMutation(location.directory, moveTarget.absolute)
+                    } catch {
+                      // non-fatal
+                    }
                     if (change.type === "delete")
                       yield* change.target.environment.files
                         .remove(change.target.absolute)
@@ -297,6 +304,12 @@ export const Plugin = {
                             fail(`Wrote ${moveTarget.resource} but failed to remove ${change.target.resource}`, error),
                           ),
                         )
+                    try {
+                      captureAfterFileMutation(location.directory, change.target.absolute, !moveTarget)
+                      if (moveTarget) captureAfterFileMutation(location.directory, moveTarget.absolute, true)
+                    } catch {
+                      // non-fatal
+                    }
                     completed.push(target.resource)
                   }),
                 { discard: true },

@@ -3,11 +3,14 @@ import path from "node:path"
 import { resolveAuditsDir } from "./audit-state.js"
 import { checkGhEnvironment } from "./ci-pr.js"
 import { detectClipboardImageTool } from "./clipboard-attach.js"
+import { detectDbCapabilities } from "./db.js"
+import { checkGitWorktreeSupport } from "./duel.js"
 import { getLazyMcpManager } from "./lazy-mcp.js"
 import { loadProjectMemory, MAX_MEMORY_TOKENS } from "./memory.js"
 import { detectBrowserEngine } from "./peek.js"
 import { resolveMitsuConfigDir } from "./provider-errors.js"
 import { detectReTools } from "./rev.js"
+import { getUndoStorageStats } from "./undo.js"
 import { resolvePreCommitHookPath } from "./precommit-hook.js"
 import { checkDockerStatus } from "./sandbox.js"
 import { detectDiagnosticTools, type ToolAvailability } from "./tools-bridge.js"
@@ -57,6 +60,10 @@ export interface DoctorReport {
     readonly mcpConnected: number
     readonly memoryTokens: number
     readonly memoryMaxTokens: number
+    readonly undoSnapshots: number
+    readonly undoBytes: number
+    readonly dbClients: readonly string[]
+    readonly gitWorktree: boolean
   }
 }
 
@@ -156,6 +163,9 @@ export async function runDoctor(
   mcpMgr.syncFromDisk(root)
   const mcpConnected = mcpMgr.listServers().filter((s) => s.state === "connected").length
   const memState = loadProjectMemory(root)
+  const undoStats = getUndoStorageStats(root)
+  const dbCaps = detectDbCapabilities()
+  const worktreeSupport = checkGitWorktreeSupport(root)
 
   return {
     version: MITSUCODE_VERSION,
@@ -182,6 +192,10 @@ export async function runDoctor(
       mcpConnected,
       memoryTokens: memState.estimatedTokens,
       memoryMaxTokens: MAX_MEMORY_TOKENS,
+      undoSnapshots: undoStats.undoCount,
+      undoBytes: undoStats.totalBytes,
+      dbClients: dbCaps.clients,
+      gitWorktree: worktreeSupport.ok,
     },
   }
 }
@@ -204,6 +218,9 @@ export function formatDoctorReport(report: DoctorReport): string {
     `RE Tools (/rev): ${report.capabilities.reTools.join(", ") || "native TS parser only"}`,
     `Lazy MCP (/mcp): ${report.capabilities.mcpConnected} connected`,
     `Project Memory : ${report.capabilities.memoryTokens} / ${report.capabilities.memoryMaxTokens} tokens`,
+    `Undo Snapshots : ${report.capabilities.undoSnapshots} (${Math.round(report.capabilities.undoBytes / 1024)} KB)`,
+    `DB Inspector   : bun:sqlite (builtin)${report.capabilities.dbClients.length > 0 ? ` + ${report.capabilities.dbClients.join(", ")}` : ""}`,
+    `Duel Worktrees : ${report.capabilities.gitWorktree ? "OK (git worktree ready)" : "not a git repo"}`,
     "",
     "Provider Reachability & Latency:",
     ...report.providers.map((p) =>

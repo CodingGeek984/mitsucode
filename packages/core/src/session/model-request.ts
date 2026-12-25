@@ -36,6 +36,7 @@ import { getCoreDirectExecutionBlock } from "../mitsu/agent-config.js"
 import { getLanguageSystemPromptBlock } from "../mitsu/i18n.js"
 import { getLazyMcpManager } from "../mitsu/lazy-mcp.js"
 import { buildProjectMemoryBlock } from "../mitsu/memory.js"
+import { filterToolsForSpecPlanning, isSpecPlanningLockActive } from "../mitsu/spec.js"
 import {
   applyCompactPayload,
   filterToolsForMode,
@@ -624,6 +625,9 @@ export const layer = Layer.effect(
           if (mcpIndex) dynamicSystemAdditions.push(SystemPart.make(mcpIndex))
           const metaTools = lazyMcp.getActiveMetaTools()
           if (metaTools.length > 0) finalTools = [...baseFinalTools, ...metaTools]
+        }
+        if (isSpecPlanningLockActive(session.location.directory)) {
+          finalTools = filterToolsForSpecPlanning(finalTools)
         }
       }
       const finalSystem =

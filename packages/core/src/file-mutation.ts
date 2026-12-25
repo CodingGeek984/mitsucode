@@ -9,6 +9,8 @@ import { Bom } from "@mitsucode/util/bom"
 import { Environment } from "./environment/index.js"
 import type { Files } from "./environment/index.js"
 import { FileAccess } from "./file-access.js"
+import { Location } from "./location.js"
+import { captureAfterFileMutation, captureBeforeFileMutation } from "./mitsu/undo.js"
 import { AbsolutePath } from "./schema.js"
 
 export type Target = Pick<FileAccess.Target, "absolute" | "resource" | "environment">
@@ -106,6 +108,7 @@ const layer = Layer.effect(
   Service,
   Effect.gen(function* () {
     const access = yield* FileAccess.Service
+    const location = yield* Location.Service
     const transactionLocks = yield* TransactionLocks
     const locks = KeyedMutex.makeUnsafe<string>()
     const withLock: Interface["withLock"] = (targets) => (effect) =>
@@ -141,6 +144,12 @@ const layer = Layer.effect(
     const put = (input: WriteInput, store: "write" | "append") =>
       withTargetLock(input.target)(
         Effect.gen(function* () {
+          const workspaceRoot = location.directory
+          try {
+            captureBeforeFileMutation(workspaceRoot, input.target.absolute)
+          } catch {
+            // never block file writes on shadow snapshot error
+          }
           const existed = yield* input.target.environment.files.stat(input.target.absolute).pipe(
             Effect.as(true),
             Effect.catchTag("Environment.NotFound", () => Effect.succeed(false)),
@@ -149,6 +158,11 @@ const layer = Layer.effect(
             input.target.absolute,
             typeof input.content === "string" ? new TextEncoder().encode(input.content) : input.content,
           )
+          try {
+            captureAfterFileMutation(workspaceRoot, input.target.absolute, true)
+          } catch {
+            // ignore
+          }
           return writeResult(input.target, existed)
         }),
       )
@@ -160,6 +174,12 @@ const layer = Layer.effect(
     const writeTextPreservingBom = Effect.fn("FileMutation.writeTextPreservingBom")((input: TextWriteInput) =>
       withTargetLock(input.target)(
         Effect.gen(function* () {
+          const workspaceRoot = location.directory
+          try {
+            captureBeforeFileMutation(workspaceRoot, input.target.absolute)
+          } catch {
+            // never block file writes on shadow snapshot error
+          }
           const next = Bom.split(input.content)
           const current = yield* input.target.environment.files
             .read(input.target.absolute, { offset: 0, length: 3 })
@@ -172,6 +192,11 @@ const layer = Layer.effect(
             input.target.absolute,
             new TextEncoder().encode(Bom.join(next.text, bom)),
           )
+          try {
+            captureAfterFileMutation(workspaceRoot, input.target.absolute, true)
+          } catch {
+            // ignore
+          }
           return { ...writeResult(input.target, current !== undefined), bom }
         }),
       ),
@@ -181,7 +206,7 @@ const layer = Layer.effect(
   }),
 )
 
-export const node = makeLocationNode({ service: Service, layer, deps: [FileAccess.node, transactionLocksNode] })
+export const node = makeLocationNode({ service: Service, layer, deps: [FileAccess.node, Location.node, transactionLocksNode] })
 
 /**
  * Deferred until the corresponding integrations exist.

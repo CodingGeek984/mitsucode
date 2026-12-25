@@ -3178,6 +3178,375 @@ function App() {
         },
       },
       {
+        name: "mitsu.undo",
+        title: "Shadow snapshot rollback (/undo [N|file <path>|list|diff [id]|clear] [--force])",
+        slash: { name: "undo", arguments: true as const },
+        category: "Hyper-Dev",
+        run: (input?: string) => {
+          const dir = location.ref?.directory ?? data.location.default()?.directory ?? process.cwd()
+          const tokens = (input ?? "").trim().split(/\s+/).filter(Boolean)
+          const force = tokens.includes("--force") || tokens.includes("-f")
+          const cleanTokens = tokens.filter((t) => t !== "--force" && t !== "-f")
+          const sub = (cleanTokens[0] ?? "").toLowerCase()
+          void import("@mitsucode/core/mitsu/undo").then((mod) => {
+            if (sub === "list") {
+              toast.show({ variant: "info", title: "/undo snapshots", message: mod.formatUndoList(dir), duration: 9000 })
+              return
+            }
+            if (sub === "diff") {
+              toast.show({
+                variant: "info",
+                title: "/undo diff",
+                message: mod.diffUndoCheckpoint(dir, cleanTokens[1]).slice(0, 900),
+                duration: 10000,
+              })
+              return
+            }
+            if (sub === "clear") {
+              toast.show({ variant: "warning", title: "/undo cleared", message: mod.clearUndoSnapshots(dir) })
+              return
+            }
+            if (sub === "file" && cleanTokens[1]) {
+              const res = mod.undoSingleFile(dir, cleanTokens[1], { force })
+              toast.show({ variant: res.ok ? "success" : "warning", title: "/undo file", message: res.message, duration: 8000 })
+              return
+            }
+            const count = /^\d+$/.test(sub) ? Number(sub) : 1
+            const res = mod.undoLast(dir, count, { force })
+            toast.show({ variant: res.ok ? "success" : "warning", title: "/undo", message: res.message, duration: 8000 })
+          })
+        },
+      },
+      {
+        name: "mitsu.redo",
+        title: "Re-apply last undone shadow snapshot (/redo [--force])",
+        slash: { name: "redo", arguments: true as const },
+        category: "Hyper-Dev",
+        run: (input?: string) => {
+          const dir = location.ref?.directory ?? data.location.default()?.directory ?? process.cwd()
+          const force = (input ?? "").includes("--force") || (input ?? "").includes("-f")
+          void import("@mitsucode/core/mitsu/undo").then((mod) => {
+            const res = mod.redoLast(dir, { force })
+            toast.show({ variant: res.ok ? "success" : "warning", title: "/redo", message: res.message, duration: 7000 })
+          })
+        },
+      },
+      {
+        name: "mitsu.spec",
+        title: "Architectural plan before code (/spec [<task>|show|edit <note>|approve|run [N|--swarm]|reset])",
+        slash: { name: "spec", arguments: true as const },
+        category: "Hyper-Dev",
+        run: (input?: string) => {
+          const dir = location.ref?.directory ?? data.location.default()?.directory ?? process.cwd()
+          const trimmed = (input ?? "").trim()
+          const [rawSub = "show", ...rest] = trimmed.split(/\s+/)
+          const sub = rawSub.toLowerCase()
+          const arg = rest.join(" ").trim()
+          void import("@mitsucode/core/mitsu/spec").then((mod) => {
+            if (!trimmed || sub === "show") {
+              toast.show({ variant: "info", title: "/spec", message: mod.formatSpecSummary(mod.loadSpec(dir)), duration: 9000 })
+              return
+            }
+            if (sub === "approve") {
+              mod.setSpecPlanningLock(false, dir)
+              const spec = mod.approveSpec(dir)
+              toast.show({
+                variant: spec ? "success" : "warning",
+                title: "/spec approve",
+                message: spec ? `Approved "${spec.title}". Run \`/spec run\` to execute step by step.` : "No .mitsu/spec.md found.",
+              })
+              return
+            }
+            if (sub === "reset") {
+              mod.setSpecPlanningLock(false, dir)
+              toast.show({ variant: "warning", title: "/spec reset", message: mod.resetSpec(dir) })
+              return
+            }
+            if (sub === "edit") {
+              const spec = mod.loadSpec(dir)
+              if (!spec) {
+                toast.show({ variant: "warning", title: "/spec edit", message: "No active .mitsu/spec.md found." })
+                return
+              }
+              mod.setSpecPlanningLock(true, dir)
+              const editPrompt = `[SPEC EDIT — READ-ONLY PLAN UPDATE]\nUpdate \`.mitsu/spec.md\` based on user feedback: ${arg}\n\nCurrent spec:\n${mod.renderSpecMarkdown(spec)}`
+              if (promptRef.current) {
+                promptRef.current.set({ text: editPrompt, files: [], agents: [], pasted: [] })
+                promptRef.current.submit()
+              }
+              toast.show({ variant: "info", title: "/spec edit", message: "Updating specification..." })
+              return
+            }
+            if (sub === "run") {
+              mod.setSpecPlanningLock(false, dir)
+              const spec = mod.loadSpec(dir)
+              if (!spec) {
+                toast.show({ variant: "warning", title: "/spec run", message: "No active .mitsu/spec.md found." })
+                return
+              }
+              if (arg.includes("--swarm") && mod.arePendingStepsIndependent(spec)) {
+                toast.show({
+                  variant: "info",
+                  title: "/spec run --swarm",
+                  message: "Independent steps detected — dispatch parallel worktrees with `/swarm split`.",
+                  duration: 7000,
+                })
+                return
+              }
+              const stepNum = /^\d+$/.test(arg) ? Number(arg) : undefined
+              const targetStep = stepNum
+                ? spec.steps.find((s) => s.index === stepNum)
+                : spec.steps.find((s) => !s.done)
+              if (!targetStep) {
+                toast.show({ variant: "success", title: "/spec run", message: "All steps in .mitsu/spec.md are already completed!" })
+                return
+              }
+              const execPrompt = mod.buildSpecStepExecutionPrompt(spec, targetStep)
+              if (promptRef.current) {
+                promptRef.current.set({ text: execPrompt, files: [], agents: [], pasted: [] })
+                promptRef.current.submit()
+              }
+              toast.show({ variant: "info", title: `/spec run #${targetStep.index}`, message: targetStep.description })
+              return
+            }
+            // Default: /spec <task description> -> strict read-only planning
+            mod.createDraftSpecTemplate(dir, trimmed)
+            mod.setSpecPlanningLock(true, dir)
+            const planPrompt = mod.buildSpecPlanningPrompt(dir, trimmed)
+            if (promptRef.current) {
+              promptRef.current.set({ text: planPrompt, files: [], agents: [], pasted: [] })
+              promptRef.current.submit()
+            }
+            toast.show({
+              variant: "info",
+              title: "/spec planning (read-only)",
+              message: "Generating .mitsu/spec.md without modifying code. Approve with `/spec approve`.",
+              duration: 7000,
+            })
+          })
+        },
+      },
+      {
+        name: "mitsu.watch_comments",
+        title: "Watch @mitsu: comment triggers (/watch-comments [start [dir]|stop|status|scan|dry-run])",
+        slash: { name: "watch-comments", arguments: true as const },
+        category: "Hyper-Dev",
+        run: (input?: string) => {
+          const dir = location.ref?.directory ?? data.location.default()?.directory ?? process.cwd()
+          const [rawSub = "status", ...rest] = (input ?? "").trim().split(/\s+/).filter(Boolean)
+          const sub = rawSub.toLowerCase()
+          const targetDir = rest.join(" ").trim() || dir
+          void import("@mitsucode/core/mitsu/watch-comments").then((mod) => {
+            const mgr = mod.getWatchCommentsManager()
+            if (sub === "scan" || sub === "dry-run") {
+              const found = mod.scanDirectoryForTriggers(targetDir)
+              toast.show({
+                variant: "info",
+                title: `/watch-comments ${sub} (${found.length})`,
+                message: mod.formatTriggersScan(found).slice(0, 800),
+                duration: 9000,
+              })
+              return
+            }
+            if (sub === "start") {
+              const res = mgr.start(targetDir, {
+                onTrigger: (trigger, prompt) => {
+                  if (promptRef.current) {
+                    promptRef.current.set({ text: prompt, files: [], agents: [], pasted: [] })
+                    promptRef.current.submit()
+                  }
+                  toast.show({
+                    variant: "info",
+                    title: `[watch-comments] ${trigger.relativePath}:${trigger.startLine}`,
+                    message: trigger.instruction.slice(0, 140),
+                    duration: 6000,
+                  })
+                },
+              })
+              toast.show({ variant: res.ok ? "success" : "warning", title: "/watch-comments start", message: res.message })
+              return
+            }
+            if (sub === "stop") {
+              mgr.stop()
+              toast.show({ variant: "warning", title: "/watch-comments stopped", message: "Comment watcher closed cleanly." })
+              return
+            }
+            const st = mgr.getStatus()
+            toast.show({
+              variant: "info",
+              title: st.running ? "/watch-comments RUNNING" : "/watch-comments STOPPED",
+              message: st.running
+                ? `Dir: ${st.directory} · Processed: ${st.processedCount}${st.lastPatched ? `\n${st.lastPatched}` : ""}`
+                : "Start with `/watch-comments start` or inspect with `/watch-comments scan`.",
+            })
+          })
+        },
+      },
+      {
+        name: "mitsu.db",
+        title: "0-token DB inspector with Read-Only GUARD (/db [connect|status|tables|schema|sample|query|explain|disconnect])",
+        slash: { name: "db", arguments: true as const },
+        category: "Hyper-Dev",
+        run: (input?: string) => {
+          const dir = location.ref?.directory ?? data.location.default()?.directory ?? process.cwd()
+          const raw = (input ?? "").trim()
+          const allowWrite = raw.includes("--allow-write")
+          const rawMode = raw.includes("--raw")
+          const cleaned = raw.replace(/--allow-write|--raw/g, "").trim()
+          const [rawSub = "status", ...rest] = cleaned.split(/\s+/).filter(Boolean)
+          const sub = rawSub.toLowerCase()
+          const arg = rest.join(" ").trim().replace(/^["']|["']$/g, "")
+          void import("@mitsucode/core/mitsu/db").then((mod) => {
+            const mgr = mod.getDbInspector()
+            if (sub === "connect") {
+              const res = mgr.connect(arg || undefined, dir)
+              toast.show({ variant: res.ok ? "success" : "warning", title: "/db connect", message: res.message, duration: 8000 })
+              return
+            }
+            if (sub === "disconnect") {
+              mgr.disconnect()
+              toast.show({ variant: "warning", title: "/db disconnected", message: "Database connection closed." })
+              return
+            }
+            if (sub === "tables") {
+              const res = mgr.listTables()
+              toast.show({ variant: res.ok ? "info" : "warning", title: "/db tables", message: res.message.slice(0, 800), duration: 9000 })
+              return
+            }
+            if (sub === "schema") {
+              const res = mgr.inspectSchema(arg || undefined)
+              toast.show({
+                variant: res.ok ? "info" : "warning",
+                title: `/db schema (${res.estimatedTokens} tokens)`,
+                message: res.schema.slice(0, 800),
+                duration: 10000,
+              })
+              return
+            }
+            if (sub === "sample" && rest[0]) {
+              const lim = rest[1] && /^\d+$/.test(rest[1]) ? Number(rest[1]) : 10
+              const res = mgr.sampleTable(rest[0], lim, rawMode)
+              toast.show({
+                variant: res.ok ? "info" : "warning",
+                title: `/db sample ${rest[0]}`,
+                message: (res.ok ? res.formatted : res.message).slice(0, 800),
+                duration: 10000,
+              })
+              return
+            }
+            if (sub === "query" || sub === "explain") {
+              const sql = sub === "explain" ? `EXPLAIN ${arg}` : arg
+              const res = mgr.query(sql, { allowWrite, raw: rawMode })
+              toast.show({
+                variant: res.ok ? "info" : res.blockedByGuard ? "error" : "warning",
+                title: res.blockedByGuard ? "GUARD blocked /db query" : `/db ${sub}`,
+                message: (res.ok ? res.formatted : res.message).slice(0, 800),
+                duration: 10000,
+              })
+              return
+            }
+            const st = mgr.getStatus()
+            toast.show({
+              variant: "info",
+              title: st.connected ? `/db connected (${st.connection!.dialect})` : "/db idle",
+              message: st.connected
+                ? `Target: ${st.connection!.maskedTarget} [Read-Only GUARD]`
+                : "Run `/db connect` (auto-reads .env) or `/db connect ./app.sqlite`.",
+            })
+          })
+        },
+      },
+      {
+        name: "mitsu.duel",
+        title: "2-model battle in isolated git worktrees (/duel [<A> vs <B> \"<task>\"|status|diff [a|b]|pick <a|b>|clean])",
+        slash: { name: "duel", arguments: true as const },
+        category: "Hyper-Dev",
+        run: (input?: string) => {
+          const dir = location.ref?.directory ?? data.location.default()?.directory ?? process.cwd()
+          const trimmed = (input ?? "").trim()
+          const [rawSub = "status", ...rest] = trimmed.split(/\s+/).filter(Boolean)
+          const sub = rawSub.toLowerCase()
+          void import("@mitsucode/core/mitsu/duel").then((mod) => {
+            if (sub === "clean") {
+              const res = mod.cleanupDuel(dir)
+              toast.show({ variant: "warning", title: "/duel clean", message: res.message })
+              return
+            }
+            if (sub === "pick" && (rest[0]?.toLowerCase() === "a" || rest[0]?.toLowerCase() === "b")) {
+              const slot = rest[0].toLowerCase() as "a" | "b"
+              const res = mod.pickDuelWinner(dir, slot)
+              toast.show({ variant: res.ok ? "success" : "warning", title: `/duel pick ${slot}`, message: res.message, duration: 9000 })
+              return
+            }
+            if (sub === "diff") {
+              const duel = mod.getActiveDuel(dir)
+              const slot = rest[0]?.toLowerCase() === "b" ? "b" : "a"
+              toast.show({
+                variant: duel ? "info" : "warning",
+                title: `/duel diff ${slot}`,
+                message: duel ? (duel.fighters[slot].diffText || "(no diff)").slice(0, 900) : "No active duel session.",
+                duration: 10000,
+              })
+              return
+            }
+            if (sub === "status" || !trimmed) {
+              const duel = mod.getActiveDuel(dir)
+              toast.show({
+                variant: "info",
+                title: duel ? `/duel #${duel.id}` : "/duel idle",
+                message: duel ? mod.formatDuelVerdictTable(duel) : "Usage: `/duel <modelA> vs <modelB> \"<task>\"`",
+                duration: 9000,
+              })
+              return
+            }
+            const parsed = mod.parseDuelCommand(trimmed)
+            if (!parsed) {
+              toast.show({ variant: "warning", title: "Usage: /duel", message: "`/duel <modelA> vs <modelB> \"<task>\"`" })
+              return
+            }
+            const cur = local.model.current()
+            const activeLoc = location.ref ?? data.location.default()
+            const avail = activeLoc ? (data.location.model.list(activeLoc) ?? []) : []
+            const curKey = cur ? `${cur.providerID}/${cur.modelID}` : undefined
+            const secondKey = avail
+              .map((m) => `${m.providerID}/${m.id}`)
+              .find((k) => k !== curKey)
+            const modelA = parsed.modelA ?? curKey
+            const modelB = parsed.modelB ?? secondKey
+            if (!modelA || !modelB) {
+              toast.show({
+                variant: "warning",
+                title: "/duel needs 2 models",
+                message: "Specify two models: `/duel <provider/modelA> vs <provider/modelB> \"<task>\"`.",
+              })
+              return
+            }
+            toast.show({
+              variant: "info",
+              title: `/duel started (${modelA} vs ${modelB})`,
+              message: `Running both models in parallel isolated git worktrees...`,
+              duration: 7000,
+            })
+            void mod
+              .runDuel({
+                workspaceRoot: dir,
+                modelA,
+                modelB,
+                task: parsed.task,
+                executeFighter: mod.createCliDuelExecutor(),
+              })
+              .then((res) => {
+                toast.show({
+                  variant: res.ok ? "success" : "error",
+                  title: res.ok ? `/duel complete` : `/duel failed`,
+                  message: res.message.slice(0, 950),
+                  duration: 12000,
+                })
+              })
+          })
+        },
+      },
+      {
         name: "mitsu.katana",
         title: "Katana SDF backdrop (/katana [theme <crimson|oni|moonlight|sakura|ghost>|animated|static|reactive|intro on|off|dim <0-100>|off])",
         slash: { name: "katana", arguments: true as const },
