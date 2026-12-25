@@ -79,7 +79,7 @@ const Root = Spec.make(
       : "mitsucode",
   {
     description:
-      "MitsuCode v1.0.0 — Unified CLI/TUI for Vibe-Build (/map, /spec, /undo, /redo, /watch-comments, /db, /duel, /sprint, /live, /peek, /swarm, /blueprint, /verify), OSINT & Recon (/osint), Pentest (/pentest, /scope, /proxy, /fuzz, /rev, /jwt, /tools, /engagement), PoC Exploit-Dev (exploit-dev, exploiter), and OPSEC/Hardening (opsec, /sandbox, /memory, /mcp, /doctor)",
+      "MitsuCode v1.0.0 — Unified CLI/TUI for Vibe-Build (/map, /spec, /undo, /redo, /watch-comments, /db, /duel, /voice, /cost, /sprint, /live, /peek, /swarm, /blueprint, /verify), OSINT & Recon (/osint), Pentest & Red-Team (/pentest, /scope, /cloud, /pcap, /report html, /rule, /proxy, /fuzz, /rev, /jwt, /tools, /engagement), Headless Unix-Pipes (`stdin | mitsucode -p \"...\" --json --no-tools --read-only --quiet`), and OPSEC/Hardening (/sandbox, /memory, /mcp, /doctor)",
     params: {
       ...ServerParams,
       ...PermissionParams,
@@ -97,7 +97,37 @@ const Root = Spec.make(
       Flag.withDescription("Session ID to continue, or to create if it does not exist"),
       Flag.optional,
     ),
-    prompt: Flag.String("prompt").pipe(Flag.withAlias("p"), Flag.withDescription("Prompt to use"), Flag.optional),
+    prompt: Flag.String("prompt").pipe(
+      Flag.withAlias("p"),
+      Flag.withDescription("Run one-shot headless prompt without TUI (supports piped stdin)"),
+      Flag.optional,
+    ),
+    model: Flag.String("model").pipe(
+      Flag.withAlias("m"),
+      Flag.withDescription("Explicit provider/model for headless prompt (no fallback)"),
+      Flag.optional,
+    ),
+    agent: Flag.String("agent").pipe(
+      Flag.withDescription("Agent mode for headless prompt (vibe-build|sec-audit|exploit-dev|opsec|critic)"),
+      Flag.optional,
+    ),
+    json: Flag.Boolean("json").pipe(
+      Flag.withDescription("Emit structured JSON output in headless mode"),
+      Flag.withDefault(false),
+    ),
+    noTools: Flag.Boolean("no-tools").pipe(
+      Flag.withDescription("Disable all tools in headless mode"),
+      Flag.withDefault(false),
+    ),
+    readOnly: Flag.Boolean("read-only").pipe(
+      Flag.withDescription("Allow read-only operations only in headless mode"),
+      Flag.withDefault(false),
+    ),
+    quiet: Flag.Boolean("quiet").pipe(
+      Flag.withAlias("q"),
+      Flag.withDescription("Print only raw model output to stdout (statuses/errors to stderr)"),
+      Flag.withDefault(false),
+    ),
   },
   commands: [
     Spec.make("upgrade", {

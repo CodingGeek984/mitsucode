@@ -481,10 +481,10 @@ export const run = Effect.fn("Tui.run")(function* (input: TuiInput) {
                                                           <ClientMcp />
                                                           <LocalProvider>
                                                             <PromptStashProvider>
-                                                              <DialogProvider>
-                                                                <FrecencyProvider>
-                                                                  <PromptHistoryProvider>
-                                                                    <PromptRefProvider>
+                                                              <PromptRefProvider>
+                                                                <DialogProvider>
+                                                                  <FrecencyProvider>
+                                                                    <PromptHistoryProvider>
                                                                       <EditorContextProvider>
                                                                         <AttentionProvider>
                                                                           <UpdateNotificationProvider
@@ -503,10 +503,10 @@ export const run = Effect.fn("Tui.run")(function* (input: TuiInput) {
                                                                           </UpdateNotificationProvider>
                                                                         </AttentionProvider>
                                                                       </EditorContextProvider>
-                                                                    </PromptRefProvider>
-                                                                  </PromptHistoryProvider>
-                                                                </FrecencyProvider>
-                                                              </DialogProvider>
+                                                                    </PromptHistoryProvider>
+                                                                  </FrecencyProvider>
+                                                                </DialogProvider>
+                                                              </PromptRefProvider>
                                                             </PromptStashProvider>
                                                           </LocalProvider>
                                                         </ThemeProvider>
@@ -1931,11 +1931,28 @@ function App() {
       },
       {
         name: "mitsu.audit-report",
-        title: "Export all findings ([OSINT]/[PENTEST]/[LOCAL]/[DEPS]/[DOCKER]/[PROBE]/[TOOL]/[AI]) + Engagement State to SECURITY_AUDIT.md (/audit-report)",
-        slash: { name: "audit-report" },
+        title: "Export all findings + Engagement State to SECURITY_AUDIT.md or HTML (/audit-report [--html])",
+        slash: { name: "audit-report", arguments: true as const },
         category: "Pentest & OPSEC",
-        run: () => {
+        run: (input?: string) => {
           const dir = location.ref?.directory ?? data.location.default()?.directory ?? process.cwd()
+          if ((input ?? "").includes("--html")) {
+            void import("@mitsucode/core/mitsu/report-html")
+              .then((mod) => {
+                const res = mod.generateHtmlSecurityReport(dir, {
+                  redactSecrets: (input ?? "").includes("--redact-secrets"),
+                })
+                toast.show({ variant: "success", title: "HTML Security Report", message: res.message, duration: 9000 })
+              })
+              .catch((error) => {
+                toast.show({
+                  variant: "error",
+                  title: "HTML Security Report failed",
+                  message: error instanceof Error ? error.message : String(error),
+                })
+              })
+            return
+          }
           void import("@mitsucode/core/mitsu/audit-state")
             .then((auditMod) => {
               const state = auditMod.loadAuditState()
@@ -2139,13 +2156,43 @@ function App() {
       },
       {
         name: "mitsu.report",
-        title: "Export Security Audit Report (/report [md|json])",
+        title: "Export Security Audit Report (/report [md|json|html [path] [--theme dark|light] [--redact-secrets]])",
         slash: { name: "report", arguments: true as const },
         category: "Security",
         run: (input?: string) => {
           const dir = location.ref?.directory ?? data.location.default()?.directory ?? process.cwd()
-          const arg = (input ?? "").trim().toLowerCase()
-          const format = arg === "json" ? "json" : "md"
+          const raw = (input ?? "").trim()
+          const tokens = raw.match(/(?:[^\s"']+|"[^"]*"|'[^']*')+/g) ?? []
+          const unq = (s: string) => s.replace(/^["']|["']$/g, "")
+          const first = (tokens[0] ?? "md").toLowerCase()
+          if (first === "html") {
+            let outputPath: string | undefined
+            let title: string | undefined
+            let client: string | undefined
+            let theme: "dark" | "light" = "dark"
+            const redactSecrets = raw.includes("--redact-secrets")
+            for (let i = 1; i < tokens.length; i++) {
+              const t = unq(tokens[i]!)
+              if (t === "--title" && tokens[i + 1]) title = unq(tokens[++i]!)
+              else if (t === "--client" && tokens[i + 1]) client = unq(tokens[++i]!)
+              else if (t === "--theme" && tokens[i + 1]) theme = unq(tokens[++i]!).toLowerCase() === "light" ? "light" : "dark"
+              else if (!t.startsWith("-") && !outputPath) outputPath = t
+            }
+            void import("@mitsucode/core/mitsu/report-html")
+              .then((mod) => {
+                const res = mod.generateHtmlSecurityReport(dir, { outputPath, title, client, theme, redactSecrets })
+                toast.show({ variant: "success", title: "HTML Report Exported", message: res.message, duration: 9000 })
+              })
+              .catch((error) => {
+                toast.show({
+                  variant: "error",
+                  title: "HTML Report failed",
+                  message: error instanceof Error ? error.message : String(error),
+                })
+              })
+            return
+          }
+          const format = first === "json" ? "json" : "md"
           try {
             const exported = exportSecurityReport(dir, format)
             toast.show({
@@ -3544,6 +3591,314 @@ function App() {
                 })
               })
           })
+        },
+      },
+      {
+        name: "mitsu.cloud",
+        title: "0-token IaC & CI/CD audit (/cloud [path|--type docker|k8s|tf|gha|all|--severity low|medium|high|critical|--json])",
+        slash: { name: "cloud", arguments: true as const },
+        category: "Security",
+        run: (input?: string) => {
+          const dir = location.ref?.directory ?? data.location.default()?.directory ?? process.cwd()
+          const tokens = (input ?? "").trim().split(/\s+/).filter(Boolean)
+          let targetDir = dir
+          let type: "docker" | "k8s" | "tf" | "gha" | "all" = "all"
+          let minSeverity: "LOW" | "MEDIUM" | "HIGH" | "CRITICAL" | undefined
+          const asJson = tokens.includes("--json")
+          for (let i = 0; i < tokens.length; i++) {
+            const t = tokens[i]!
+            if (t === "--type" && tokens[i + 1]) {
+              const v = tokens[++i]!.toLowerCase()
+              if (v === "docker" || v === "k8s" || v === "tf" || v === "gha" || v === "all") type = v
+            } else if (t === "--severity" && tokens[i + 1]) {
+              const v = tokens[++i]!.toUpperCase()
+              if (v === "LOW" || v === "MEDIUM" || v === "HIGH" || v === "CRITICAL") minSeverity = v
+            } else if (!t.startsWith("-")) {
+              targetDir = path.isAbsolute(t) ? t : path.resolve(dir, t)
+            }
+          }
+          void import("@mitsucode/core/mitsu/cloud")
+            .then((mod) => {
+              const report = mod.runCloudAudit(targetDir, { type, minSeverity, workspaceRoot: dir })
+              toast.show({
+                variant: report.countsBySeverity.CRITICAL > 0 ? "error" : report.findings.length > 0 ? "warning" : "success",
+                title: `/cloud (${report.findings.length} findings)`,
+                message: (asJson ? JSON.stringify(report, null, 2) : mod.formatCloudAuditReport(report)).slice(0, 900),
+                duration: 10000,
+              })
+            })
+            .catch((err) => {
+              toast.show({ variant: "error", title: "/cloud failed", message: err instanceof Error ? err.message : String(err) })
+            })
+        },
+      },
+      {
+        name: "mitsu.pcap",
+        title: "0-token PCAP/PCAPNG traffic analyzer (/pcap <file> [--http|--dns|--tls|--creds|--beacons|--export-state|--filter <expr>|--json])",
+        slash: { name: "pcap", arguments: true as const },
+        category: "Security",
+        run: (input?: string) => {
+          const dir = location.ref?.directory ?? data.location.default()?.directory ?? process.cwd()
+          const tokens: string[] = (input ?? "").match(/(?:[^\s"']+|"[^"]*"|'[^']*')+/g) ?? []
+          const unq = (s: string) => s.replace(/^["']|["']$/g, "")
+          let rawFileArg: string | undefined
+          let filterExpr: string | undefined
+          let maxPackets: number | undefined
+          const sections: Array<"http" | "dns" | "tls" | "creds" | "beacons" | "hosts"> = []
+          for (let i = 0; i < tokens.length; i++) {
+            const t = tokens[i]!
+            if (t === "--filter" && tokens[i + 1]) filterExpr = unq(tokens[++i]!)
+            else if (t === "--max-packets" && tokens[i + 1]) {
+              const n = Number(unq(tokens[++i]!))
+              if (Number.isFinite(n) && n > 0) maxPackets = Math.floor(n)
+            } else if (t === "--http") sections.push("http")
+            else if (t === "--dns") sections.push("dns")
+            else if (t === "--tls") sections.push("tls")
+            else if (t === "--creds") sections.push("creds")
+            else if (t === "--beacons") sections.push("beacons")
+            else if (t === "--hosts") sections.push("hosts")
+            else if (!t.startsWith("-") && !rawFileArg) rawFileArg = unq(t)
+          }
+          if (!rawFileArg) {
+            toast.show({ variant: "warning", title: "Usage: /pcap <file>", message: "Example: /pcap capture.pcap --export-state" })
+            return
+          }
+          const resolvedPcap = path.isAbsolute(rawFileArg) ? rawFileArg : path.resolve(dir, rawFileArg)
+          void import("@mitsucode/core/mitsu/pcap")
+            .then((mod) => {
+              if (filterExpr) {
+                const res = mod.runTsharkFilter(resolvedPcap, filterExpr)
+                toast.show({ variant: res.ok ? "info" : "warning", title: "/pcap --filter", message: res.output.slice(0, 900), duration: 10000 })
+                return
+              }
+              const report = mod.analyzePcapFile(resolvedPcap, {
+                maxPackets,
+                exportState: tokens.includes("--export-state"),
+                workspaceRoot: dir,
+              })
+              toast.show({
+                variant: report.credentials.length > 0 || report.beacons.length > 0 ? "warning" : "info",
+                title: `/pcap (${report.packetsParsed} pkts)`,
+                message: (tokens.includes("--json") ? JSON.stringify(report, null, 2) : mod.formatPcapReport(report, sections)).slice(0, 900),
+                duration: 10000,
+              })
+            })
+            .catch((err) => {
+              toast.show({ variant: "error", title: "/pcap failed", message: err instanceof Error ? err.message : String(err) })
+            })
+        },
+      },
+      {
+        name: "mitsu.rule",
+        title: "Nuclei / YARA / Sigma rules (/rule [generate <kind> <desc>|validate <file>|test <file> <target>|list])",
+        slash: { name: "rule", arguments: true as const },
+        category: "Security",
+        run: (input?: string) => {
+          const dir = location.ref?.directory ?? data.location.default()?.directory ?? process.cwd()
+          const tokens: string[] = (input ?? "").match(/(?:[^\s"']+|"[^"]*"|'[^']*')+/g) ?? []
+          const unq = (s: string) => s.replace(/^["']|["']$/g, "")
+          const sub = (tokens[0] ?? "list").toLowerCase()
+          const resolveFromDir = (p: string) => (path.isAbsolute(p) ? p : path.resolve(dir, p))
+          void import("@mitsucode/core/mitsu/rule")
+            .then(async (mod) => {
+              if (sub === "list") {
+                const list = mod.listSavedRules(dir)
+                toast.show({
+                  variant: "info",
+                  title: `/rule list (${list.length})`,
+                  message: list.length > 0 ? list.map((r) => `[${r.kind}] ${r.file}`).join("\n") : "No saved rules in .mitsu/rules/.",
+                  duration: 8000,
+                })
+                return
+              }
+              if (sub === "validate" && tokens[1]) {
+                const res = mod.validateRuleFile(resolveFromDir(unq(tokens[1])))
+                toast.show({ variant: res.ok ? "success" : "error", title: "/rule validate", message: res.message, duration: 9000 })
+                return
+              }
+              if (sub === "test" && tokens[1] && tokens[2]) {
+                const negIdx = tokens.indexOf("--negative")
+                const rawTarget = unq(tokens[2])
+                const resolvedTarget = /^https?:\/\//i.test(rawTarget) ? rawTarget : resolveFromDir(rawTarget)
+                const res = await mod.testRuleFile({
+                  rulePath: resolveFromDir(unq(tokens[1])),
+                  target: resolvedTarget,
+                  negativeTarget: negIdx >= 0 && tokens[negIdx + 1] ? resolveFromDir(unq(tokens[negIdx + 1]!)) : undefined,
+                  workspaceRoot: dir,
+                })
+                toast.show({
+                  variant: res.blockedByScope ? "error" : res.ok ? (res.matched ? "success" : "info") : "warning",
+                  title: "/rule test",
+                  message: [res.message, ...res.details].join("\n").slice(0, 900),
+                  duration: 9000,
+                })
+                return
+              }
+              if (sub === "generate" && tokens[1]) {
+                const kind = unq(tokens[1]).toLowerCase() as "nuclei" | "yara" | "sigma"
+                if (kind !== "nuclei" && kind !== "yara" && kind !== "sigma") {
+                  toast.show({ variant: "warning", title: "/rule generate", message: "Kind must be nuclei, yara, or sigma." })
+                  return
+                }
+                const findingIdx = tokens.indexOf("--from-finding")
+                const revIdx = tokens.indexOf("--from-rev")
+                const desc = tokens
+                  .slice(2)
+                  .filter((t, idx, arr) => !t.startsWith("--") && arr[idx - 1] !== "--from-finding" && arr[idx - 1] !== "--from-rev")
+                  .map(unq)
+                  .join(" ")
+                const res = mod.generateRuleFile({
+                  workspaceRoot: dir,
+                  kind,
+                  description: desc,
+                  fromFindingId: findingIdx >= 0 && tokens[findingIdx + 1] ? unq(tokens[findingIdx + 1]!) : undefined,
+                  fromRevFile: revIdx >= 0 && tokens[revIdx + 1] ? resolveFromDir(unq(tokens[revIdx + 1]!)) : undefined,
+                })
+                toast.show({ variant: "success", title: `/rule generated (${kind})`, message: res.message, duration: 9000 })
+                return
+              }
+              toast.show({ variant: "warning", title: "Usage: /rule", message: "generate <nuclei|yara|sigma> <desc> | validate <file> | test <file> <target> | list" })
+            })
+            .catch((err) => {
+              toast.show({ variant: "error", title: "/rule failed", message: err instanceof Error ? err.message : String(err) })
+            })
+        },
+      },
+      {
+        name: "mitsu.voice",
+        title: "Voice toggle & settings (alt+v or [ ◉ MIC ] · /voice [status|backend|autosend|lang|file|cancel])",
+        bind: "alt+v",
+        slash: { name: "voice", arguments: true as const },
+        category: "Hyper-Dev",
+        run: (input?: string) => {
+          const dir = location.ref?.directory ?? data.location.default()?.directory ?? process.cwd()
+          const tokens: string[] = (input ?? "").match(/(?:[^\s"']+|"[^"]*"|'[^']*')+/g) ?? []
+          const unq = (s: string) => s.replace(/^["']|["']$/g, "")
+          const sub = (tokens[0] ?? "").toLowerCase()
+          void Promise.all([import("@mitsucode/core/mitsu/voice"), import("./component/voice-mic-button")])
+            .then(async ([mod, uiMod]) => {
+              if (sub === "status") {
+                toast.show({ variant: "info", title: "/voice status", message: mod.formatVoiceStatus(), duration: 9000 })
+                return
+              }
+              if (sub === "cancel") {
+                await uiMod.cancelVoiceRecording(toast)
+                return
+              }
+              if (sub === "backend" && tokens[1]) {
+                const b = unq(tokens[1]).toLowerCase()
+                if (b !== "auto" && b !== "local" && b !== "groq" && b !== "openai") {
+                  toast.show({ variant: "warning", title: "/voice backend", message: "Expected: auto | local | groq | openai" })
+                  return
+                }
+                const next = mod.saveVoiceConfig({ backend: b })
+                toast.show({ variant: "success", title: "/voice backend", message: `Backend set to ${next.backend}.` })
+                return
+              }
+              if (sub === "autosend" && tokens[1]) {
+                const on = unq(tokens[1]).toLowerCase() === "on"
+                mod.saveVoiceConfig({ autosend: on })
+                toast.show({ variant: "success", title: "/voice autosend", message: `Autosend: ${on ? "ON" : "OFF"}` })
+                return
+              }
+              if (sub === "lang" && tokens[1]) {
+                const lang = unq(tokens[1]).toLowerCase()
+                mod.saveVoiceConfig({ lang })
+                toast.show({ variant: "success", title: "/voice lang", message: `Voice language set to ${lang}.` })
+                return
+              }
+              if (sub === "file" && tokens[1]) {
+                const rawPath = unq(tokens[1])
+                const filePath = path.isAbsolute(rawPath) ? rawPath : path.resolve(dir, rawPath)
+                toast.show({ variant: "info", title: "◌ Transcribing...", message: path.basename(filePath), duration: 4000 })
+                const res = await mod.transcribeAudioFile(filePath, { deleteAfter: false })
+                if (!res.ok) {
+                  toast.show({ variant: "error", title: "/voice transcribe failed", message: res.error ?? "Unknown error", duration: 8000 })
+                  return
+                }
+                if (res.silence || !res.text) {
+                  toast.show({ variant: "info", title: "Voice", message: "Тишина — сообщение не отправлено." })
+                  return
+                }
+                const cfg = mod.loadVoiceConfig()
+                await uiMod.dispatchVoiceTranscriptToComposer({
+                  text: res.text,
+                  durationMs: res.durationMs,
+                  autosend: cfg.autosend,
+                  composer: promptRef.current,
+                  toast,
+                })
+                return
+              }
+
+              // Toggle recording (synchronized with clickable [ ◉ MIC ] button)
+              await uiMod.toggleVoiceRecording({
+                getComposer: () => promptRef.current,
+                toast,
+              })
+            })
+            .catch((err) => {
+              toast.show({ variant: "error", title: "/voice failed", message: err instanceof Error ? err.message : String(err) })
+            })
+        },
+      },
+      {
+        name: "mitsu.cost",
+        title: "Context X-Ray, token breakdown & session cost (/cost [session|breakdown|reset|budget <usd>])",
+        slash: { name: "cost", arguments: true as const },
+        category: "Context",
+        run: (input?: string) => {
+          const dir = location.ref?.directory ?? data.location.default()?.directory ?? process.cwd()
+          const tokens = (input ?? "").trim().split(/\s+/).filter(Boolean)
+          const sub = (tokens[0] ?? "breakdown").toLowerCase()
+          void Promise.all([
+            import("@mitsucode/core/mitsu/cost"),
+            import("@mitsucode/core/mitsu/memory"),
+            import("@mitsucode/core/mitsu/lazy-mcp"),
+          ])
+            .then(([costMod, memMod, mcpMod]) => {
+              const tracker = costMod.getSessionCostTracker()
+              if (sub === "reset") {
+                tracker.reset()
+                toast.show({ variant: "info", title: "/cost reset", message: "Session usage & cost counters cleared." })
+                return
+              }
+              if (sub === "budget" && tokens[1]) {
+                const usd = Number(tokens[1])
+                if (!Number.isFinite(usd) || usd <= 0) {
+                  toast.show({ variant: "warning", title: "/cost budget", message: "Provide a positive USD amount (e.g. /cost budget 2.50)." })
+                  return
+                }
+                tracker.setBudget(usd)
+                toast.show({ variant: "success", title: "/cost budget", message: `Soft session budget set to $${usd.toFixed(2)}.` })
+                return
+              }
+              const mem = memMod.loadProjectMemory(dir)
+              const mcp = mcpMod.getLazyMcpManager()
+              mcp.syncFromDisk(dir)
+              const mcpTokens = mcp.listServers().filter((s) => s.state === "connected").length * 120
+              const breakdown = costMod.computeContextBreakdown({
+                systemTokens: 180,
+                toolsTokens: 240,
+                activeToolCount: 8,
+                lowTpmMode: true,
+                savedByLowTpmTokens: 1_200,
+                memoryTokens: mem.estimatedTokens,
+                memoryMaxTokens: memMod.MAX_MEMORY_TOKENS,
+                mcpTokens,
+                historyMessages: [],
+              })
+              const summary = tracker.getSummary()
+              toast.show({
+                variant: summary.budgetExceeded ? "warning" : "info",
+                title: "/cost — Context X-Ray",
+                message: costMod.formatCostReport(breakdown, summary).slice(0, 950),
+                duration: 11000,
+              })
+            })
+            .catch((err) => {
+              toast.show({ variant: "error", title: "/cost failed", message: err instanceof Error ? err.message : String(err) })
+            })
         },
       },
       {

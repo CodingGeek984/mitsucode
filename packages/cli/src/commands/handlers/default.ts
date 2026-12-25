@@ -35,6 +35,103 @@ export default Runtime.handler(Commands, (input) =>
         })
       process.chdir(requestedDirectory)
     }
+
+    // Stage 3: Headless / Unix-Pipe mode (`stdin | mitsucode -p "..." [--json|--no-tools|--read-only|--quiet]`)
+    const headlessPrompt = Option.getOrUndefined(input.prompt)
+    const wantsHeadless =
+      headlessPrompt !== undefined ||
+      input.json ||
+      input.noTools ||
+      input.readOnly ||
+      input.quiet
+
+    if (wantsHeadless) {
+      const headlessMod = yield* Effect.promise(() => import("../../../../core/src/mitsu/headless"))
+      const removeEpipe = headlessMod.installEpipeGuard(process.stdout)
+      try {
+        const piped = process.stdin.isTTY
+          ? { text: "", truncated: false, totalBytes: 0 }
+          : yield* Effect.promise(() => headlessMod.readBoundedStdin(process.stdin))
+        const mockRaw = process.env.MITSUCODE_HEADLESS_MOCK
+        const resolvedServer =
+          mockRaw === undefined
+            ? yield* ServerConnection.resolve({
+                server: requestedServer,
+                standalone: input.standalone,
+                autostart: true,
+                mismatch: "replace",
+              })
+            : undefined
+
+        const result = yield* Effect.promise(() =>
+          headlessMod.runHeadlessPipe({
+            prompt: headlessPrompt,
+            stdinText: piped.text,
+            stdinTruncated: piped.truncated,
+            model: Option.getOrUndefined(input.model),
+            agent: Option.getOrUndefined(input.agent),
+            json: input.json,
+            noTools: input.noTools,
+            readOnly: input.readOnly,
+            quiet: input.quiet,
+            directory: process.cwd(),
+            executePrompt: async (req) => {
+              if (mockRaw !== undefined) {
+                if (mockRaw.startsWith("ERROR:")) throw new Error(mockRaw.slice(6))
+                return {
+                  model: req.model ?? "mock/test-model",
+                  response: mockRaw.replace("{{prompt}}", req.prompt),
+                  usage: { inputTokens: Math.ceil(req.prompt.length / 4), outputTokens: 12 },
+                }
+              }
+              const endpoint = resolvedServer!.endpoint
+              const client = OpenCode.make({
+                baseUrl: endpoint.url,
+                headers: Service.headers(endpoint),
+              })
+              const created = await client.session.create({
+                location: { directory: req.directory },
+                title: "headless-pipe",
+              })
+              const chunks: string[] = []
+              const subCtrl = new AbortController()
+              const collect = (async () => {
+                try {
+                  for await (const ev of client.event.subscribe({ signal: subCtrl.signal })) {
+                    const anyEv = ev as { type?: string; properties?: Record<string, unknown> }
+                    if (anyEv.type === "message.part.updated" && anyEv.properties) {
+                      const part = anyEv.properties.part as { type?: string; text?: string; sessionID?: string } | undefined
+                      if (part?.sessionID === created.id && part.type === "text" && typeof part.text === "string") {
+                        chunks.push(part.text)
+                      }
+                    }
+                  }
+                } catch {
+                  // aborted on completion
+                }
+              })()
+              await client.session.prompt({
+                sessionID: created.id,
+                text: req.prompt,
+                files: [],
+                delivery: "steer",
+              })
+              await client.experimental.session.wait({ sessionID: created.id })
+              subCtrl.abort()
+              await collect.catch(() => {})
+              return {
+                model: req.model ?? "default",
+                response: chunks.length > 0 ? chunks[chunks.length - 1]! : "",
+              }
+            },
+          }),
+        )
+        process.exitCode = result.exitCode
+      } finally {
+        removeEpipe()
+      }
+      return
+    }
     const preflight = UpdatePreflight.make()
     yield* Effect.addFinalizer(() => Effect.promise(() => preflight.close()))
     const serviceStarts = yield* Queue.unbounded<{

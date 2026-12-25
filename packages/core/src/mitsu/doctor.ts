@@ -10,7 +10,9 @@ import { loadProjectMemory, MAX_MEMORY_TOKENS } from "./memory.js"
 import { detectBrowserEngine } from "./peek.js"
 import { resolveMitsuConfigDir } from "./provider-errors.js"
 import { detectReTools } from "./rev.js"
+import { detectOptionalSecurityRuleTools } from "./rule.js"
 import { getUndoStorageStats } from "./undo.js"
+import { detectVoiceRecorder, resolveEffectiveSttBackend } from "./voice.js"
 import { resolvePreCommitHookPath } from "./precommit-hook.js"
 import { checkDockerStatus } from "./sandbox.js"
 import { detectDiagnosticTools, type ToolAvailability } from "./tools-bridge.js"
@@ -64,6 +66,9 @@ export interface DoctorReport {
     readonly undoBytes: number
     readonly dbClients: readonly string[]
     readonly gitWorktree: boolean
+    readonly secRuleTools: Readonly<Record<"tshark" | "nuclei" | "yara" | "sigma", boolean>>
+    readonly voiceRecorder: string | null
+    readonly voiceStt: string
   }
 }
 
@@ -166,6 +171,9 @@ export async function runDoctor(
   const undoStats = getUndoStorageStats(root)
   const dbCaps = detectDbCapabilities()
   const worktreeSupport = checkGitWorktreeSupport(root)
+  const secRuleTools = detectOptionalSecurityRuleTools()
+  const voiceRec = detectVoiceRecorder()
+  const voiceStt = resolveEffectiveSttBackend()
 
   return {
     version: MITSUCODE_VERSION,
@@ -196,6 +204,9 @@ export async function runDoctor(
       undoBytes: undoStats.totalBytes,
       dbClients: dbCaps.clients,
       gitWorktree: worktreeSupport.ok,
+      secRuleTools,
+      voiceRecorder: voiceRec?.tool ?? null,
+      voiceStt: voiceStt.backend === "none" ? "not configured" : `${voiceStt.backend} (${voiceStt.reason})`,
     },
   }
 }
@@ -221,6 +232,8 @@ export function formatDoctorReport(report: DoctorReport): string {
     `Undo Snapshots : ${report.capabilities.undoSnapshots} (${Math.round(report.capabilities.undoBytes / 1024)} KB)`,
     `DB Inspector   : bun:sqlite (builtin)${report.capabilities.dbClients.length > 0 ? ` + ${report.capabilities.dbClients.join(", ")}` : ""}`,
     `Duel Worktrees : ${report.capabilities.gitWorktree ? "OK (git worktree ready)" : "not a git repo"}`,
+    `Sec Engines    : 0-token native (tshark:${report.capabilities.secRuleTools.tshark ? "OK" : "-"} nuclei:${report.capabilities.secRuleTools.nuclei ? "OK" : "-"} yara:${report.capabilities.secRuleTools.yara ? "OK" : "-"} sigma:${report.capabilities.secRuleTools.sigma ? "OK" : "-"})`,
+    `Voice (/voice) : rec=${report.capabilities.voiceRecorder ?? "none"} · stt=${report.capabilities.voiceStt}`,
     "",
     "Provider Reachability & Latency:",
     ...report.providers.map((p) =>

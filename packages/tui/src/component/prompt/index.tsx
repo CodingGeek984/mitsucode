@@ -87,6 +87,7 @@ import { Keymap, type KeymapCommand } from "../../context/keymap"
 import { useInteractivity } from "../../context/interactivity"
 import { abbreviateHome } from "../../runtime"
 import { Slot } from "../../plugin/render"
+import { VoiceMicButton } from "../voice-mic-button"
 import type { SessionInbox } from "@mitsucode/schema/session-inbox"
 import {
   deduplicatePromptImages,
@@ -2092,9 +2093,12 @@ export function Prompt(props: PromptProps) {
                 </Show>
               </box>
             </Show>
-            <textarea
-              width="100%"
-              placeholder={placeholderText()}
+            <box width="100%" flexDirection="row" alignItems="flex-start" gap={1} paddingRight={1}>
+              <textarea
+                flexGrow={1}
+                flexShrink={1}
+                minWidth={0}
+                placeholder={placeholderText()}
               placeholderColor={theme.text.muted}
               textColor={muted() ? theme.text.muted : theme.text.base}
               focusedTextColor={muted() ? theme.text.muted : theme.text.base}
@@ -2185,6 +2189,8 @@ export function Prompt(props: PromptProps) {
               cursorColor={disabled() ? theme.background.raised.base : theme.text.base}
               syntaxStyle={syntax()}
             />
+              <VoiceMicButton />
+            </box>
             <box flexDirection="row" flexShrink={0} paddingTop={1} gap={1} justifyContent="space-between">
               <PromptMetadataRow
                 mode={store.mode}
@@ -2339,6 +2345,9 @@ export function Prompt(props: PromptProps) {
               </Show>
             </Slot>
           </Slot>
+          <text fg={theme.text.muted} wrapMode="none" flexShrink={0}>
+            alt+v voice
+          </text>
         </box>
       </box>
       <Autocomplete

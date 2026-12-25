@@ -57,7 +57,13 @@ export function FindingsOverlay() {
   const dialog = useDialog()
   const location = useLocation()
   const data = useData()
-  const promptRef = usePromptRef()
+  const promptRef = (() => {
+    try {
+      return usePromptRef()
+    } catch {
+      return undefined
+    }
+  })()
   const toast = useToast()
   const dimensions = useTerminalDimensions()
 
@@ -116,7 +122,7 @@ export function FindingsOverlay() {
     const promptText = buildHardeningPrompt(item)
     dialog.clear()
     queueMicrotask(() => {
-      const composer = promptRef.current
+      const composer = promptRef?.current
       if (!composer) {
         toast.show({
           variant: "warning",

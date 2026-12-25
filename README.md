@@ -119,8 +119,9 @@ bash scripts/install.sh
 
 ```bash
 mitsucode --version      # mitsucode v1.0.0
-mitsucode doctor         # verify OpenCode protocol sync, provider latency, tools, Docker & hooks
-mitsucode                # launch interactive TUI in current directory
+mitsucode doctor         # verify OpenCode protocol sync, provider latency, tools, Docker, Voice & hooks
+mitsucode                # launch interactive TUI in current directory (alt+v for /voice, /cost for X-Ray)
+git diff | mitsucode -p "find bugs and security issues" --read-only --json
 ```
 
 **Supported Providers:**
@@ -182,7 +183,7 @@ All engines below run **locally at 0 LLM tokens** before invoking any model:
 | Category | Slash Commands |
 | :--- | :--- |
 | **Vibe-Coding** | `/map [refresh\|stats]`, `/spec [<task>\|show\|edit\|approve\|run\|reset]`, `/undo [N\|file\|list\|diff\|clear]`, `/redo`, `/watch-comments [start\|stop\|status\|scan\|dry-run]`, `/db [connect\|tables\|schema\|sample\|query\|explain]`, `/duel [<A> vs <B> "<task>"\|diff\|pick\|clean]`, `/sprint [on\|off\|<task>]`, `/live [start\|stop\|status\|peek on\|off]`, `/peek [url\|stop\|console\|network\|shot\|fix]`, `/attach [<path>\|clear]`, `/ci-fix [run-id\|--branch]`, `/pr [title] [--draft] [--base]`, `/swarm [split\|--race\|status\|diff\|merge\|clean]`, `/blueprint <stack>`, `/verify [on\|off\|status\|<cmd>]`, `/pin`, `/review`, `/commit`, `/init` |
-| **OSINT & Pentest** | `/scope [add\|remove\|list\|clear]`, `/guard [strict\|normal\|off]`, `/osint <target>`, `/pentest <url>`, `/probe <localhost-url>`, `/proxy [start\|stop\|list\|show\|replay\|send\|ca]`, `/fuzz <url> [-w builtin:*]`, `/rev <file> [--strings\|--sections\|--imports\|--disasm]`, `/jwt <token>`, `/scan`, `/deps`, `/tools`, `/findings [clear]`, `/audit-report` |
+| **OSINT & Pentest** | `/scope [add\|remove\|list\|clear]`, `/guard [strict\|normal\|off]`, `/osint <target>`, `/pentest <url>`, `/probe <localhost-url>`, `/cloud [path\|--type\|--severity]`, `/pcap <file> [--http\|--dns\|--tls\|--creds\|--beacons\|--export-state]`, `/report [md\|json\|html]`, `/rule [generate\|validate\|test\|list]`, `/proxy [start\|stop\|list\|show\|replay\|send\|ca]`, `/fuzz <url> [-w builtin:*]`, `/rev <file> [--strings\|--sections\|--imports\|--disasm]`, `/jwt <token>`, `/scan`, `/deps`, `/tools`, `/findings [clear]`, `/audit-report [--html]` |
 | **Red-Team & State** | `/engagement [new\|use\|list]`, `/status`, `/hosts`, `/vulns`, `/creds`, `/mode [guided\|auto\|free]`, `/sandbox [on\|off\|status]` |
 | **System & TUI** | `/lang [auto\|<code>\|list]`, `/katana [theme <crimson\|oni\|moonlight\|sakura\|ghost>\|animated\|static\|reactive\|intro on\|off\|dim <0-100>\|off]`, `/memory [show\|add\|remove\|auto\|prune\|clear]`, `/mcp [list\|add\|remove\|connect\|disconnect\|tools\|call]`, `/update [check]`, `/models`, `/connect`, `/agents`, `/doctor`, `/ctx`, `/themes`, `/server-status` |
 
