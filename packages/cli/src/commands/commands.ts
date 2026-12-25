@@ -101,16 +101,29 @@ const Root = Spec.make(
   },
   commands: [
     Spec.make("upgrade", {
-      description: "Upgrade MitsuCode to the latest or a specific version",
+      description: "Update MitsuCode v1.0.0 from GitHub Releases with SHA-256 verification",
       aliases: ["update"],
       params: {
         target: Argument.String("target").pipe(
-          Argument.withDescription("Version to upgrade to (with or without a leading v)"),
+          Argument.withDescription("Version tag to install (e.g. v1.0.1)"),
           Argument.optional,
+        ),
+        check: Flag.Boolean("check").pipe(
+          Flag.withDescription("Only check if a newer release is available without downloading"),
+          Flag.withDefault(false),
+        ),
+        version: Flag.String("version").pipe(
+          Flag.withDescription("Explicit release tag to install (e.g. v1.0.1)"),
+          Flag.optional,
+        ),
+        force: Flag.Boolean("force").pipe(
+          Flag.withAlias("f"),
+          Flag.withDescription("Reinstall even if already on the latest version"),
+          Flag.withDefault(false),
         ),
         method: Flag.Literals("method", Updater.methods).pipe(
           Flag.withAlias("m"),
-          Flag.withDescription("Installation method to use"),
+          Flag.withDescription("Installation method to use (legacy)"),
           Flag.optional,
         ),
       },

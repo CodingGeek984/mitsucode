@@ -2350,6 +2350,18 @@ function App() {
               })
               return
             }
+            if (sub === "peek") {
+              const peekMod = await import("@mitsucode/core/mitsu/peek")
+              const peekMgr = peekMod.getPeekManager()
+              const next = arg.toLowerCase() === "off" ? false : arg.toLowerCase() === "on" ? true : !peekMgr.getState().liveSync
+              peekMgr.setLiveSync(next)
+              toast.show({
+                variant: next ? "success" : "warning",
+                title: `LIVE + /peek Sync: ${next ? "ON" : "OFF"}`,
+                message: next ? "Browser telemetry will auto-check for console/network errors on dev-server updates." : "LIVE + /peek sync disabled.",
+              })
+              return
+            }
             if (sub === "autofix") {
               const next = arg.toLowerCase() === "off" ? false : arg.toLowerCase() === "on" ? true : !mgr.getState().autoFix
               mgr.setAutoFix(next)
@@ -2727,6 +2739,444 @@ function App() {
           },
         }))
       })(),
+      {
+        name: "mitsu.peek",
+        title: "Browser telemetry & frontend auto-fix (/peek [url|stop|console|network|shot|fix])",
+        slash: { name: "peek", arguments: true as const },
+        category: "Hyper-Dev",
+        run: (input?: string) => {
+          const dir = location.ref?.directory ?? data.location.default()?.directory ?? process.cwd()
+          const trimmed = (input ?? "").trim()
+          const [rawSub = ""] = trimmed.split(/\s+/)
+          const sub = rawSub.toLowerCase()
+          void import("@mitsucode/core/mitsu/peek").then(async (mod) => {
+            const mgr = mod.getPeekManager()
+            if (sub === "stop") {
+              await mgr.stop()
+              toast.show({ variant: "warning", title: "/peek stopped", message: "Headless browser terminated cleanly." })
+              return
+            }
+            if (sub === "console" || sub === "network") {
+              const events = mgr.getEvents(sub)
+              toast.show({
+                variant: "info",
+                title: `/peek ${sub} (${events.length})`,
+                message: mod.formatPeekEventsReport(events, `/peek ${sub}`),
+                duration: 9000,
+              })
+              return
+            }
+            if (sub === "shot" || sub === "screenshot") {
+              const res = await mgr.captureScreenshot(dir)
+              toast.show({ variant: res.ok ? "success" : "warning", title: "/peek screenshot", message: res.message, duration: 7000 })
+              return
+            }
+            if (sub === "fix") {
+              const cur = local.model.current()
+              const activeLoc = location.ref ?? data.location.default()
+              const modelInfo = cur && activeLoc ? data.location.model.list(activeLoc)?.find((m) => m.providerID === cur.providerID && m.id === cur.modelID) : undefined
+              const supportsVision = !Array.isArray(modelInfo?.capabilities?.input) || modelInfo.capabilities.input.includes("image")
+              const plan = await mgr.buildFixPlan(dir, { supportsVision })
+              if (!plan.ok || !plan.prompt) {
+                toast.show({ variant: "warning", title: "/peek fix", message: plan.message })
+                return
+              }
+              const composer = promptRef.current
+              if (composer) {
+                composer.set({ text: plan.prompt, files: [], agents: [], pasted: [] })
+                composer.submit()
+              }
+              toast.show({ variant: "info", title: "/peek fix dispatched", message: plan.message })
+              return
+            }
+            const targetUrl = mod.resolvePeekUrlFromLive(trimmed && sub !== "status" ? trimmed : undefined)
+            if (sub === "status" || (!targetUrl && !trimmed)) {
+              const st = mgr.getState()
+              toast.show({
+                variant: "info",
+                title: st.active ? `/peek active (${st.url})` : "/peek idle",
+                message: st.active
+                  ? `Browser: ${st.browser?.name ?? "?"} · Events: ${st.eventCount} · Errors: ${st.errorCount} · LiveSync: ${st.liveSync ? "ON" : "OFF"}`
+                  : "Pass a URL (`/peek http://localhost:3000`) or start `/live` first.",
+                duration: 7000,
+              })
+              return
+            }
+            if (!targetUrl) {
+              toast.show({ variant: "warning", title: "Usage: /peek <url>", message: "Provide a URL or start `/live` to auto-detect." })
+              return
+            }
+            toast.show({ variant: "info", title: "/peek connecting...", message: `Launching headless browser for ${targetUrl}` })
+            const res = await mgr.start(targetUrl, dir)
+            toast.show({ variant: res.ok ? "success" : "warning", title: res.ok ? "/peek connected" : "/peek unavailable", message: res.message, duration: 8000 })
+          })
+        },
+      },
+      {
+        name: "mitsu.attach",
+        title: "Attach local image or clear attachments (/attach <path|clear>)",
+        slash: { name: "attach", arguments: true as const },
+        category: "Prompt",
+        run: (input?: string) => {
+          const dir = location.ref?.directory ?? data.location.default()?.directory ?? process.cwd()
+          const arg = (input ?? "").trim()
+          if (arg.toLowerCase() === "clear") {
+            const composer = promptRef.current
+            if (composer) composer.set({ text: composer.current.text, files: [], agents: composer.current.agents, pasted: composer.current.pasted })
+            toast.show({ variant: "info", title: "Attachments cleared", message: "Removed staged image attachments from prompt." })
+            return
+          }
+          void import("@mitsucode/core/mitsu/clipboard-attach").then((mod) => {
+            const composer = promptRef.current
+            const existingFiles = composer?.current.files ?? []
+            const existingCount = existingFiles.length
+            const res = mod.attachImageFromPath(arg, { workspaceRoot: dir, existingCount })
+            if (!res.ok) {
+              toast.show({ variant: "warning", title: "/attach failed", message: res.error })
+              return
+            }
+            if (composer) {
+              composer.set({
+                text: composer.current.text,
+                files: [
+                  ...existingFiles,
+                  { uri: res.attachment.dataUri, name: res.attachment.chipLabel, path: res.attachment.path },
+                ],
+                agents: composer.current.agents,
+                pasted: composer.current.pasted,
+              })
+            }
+            const cur = local.model.current()
+            const activeLoc = location.ref ?? data.location.default()
+            const modelInfo = cur && activeLoc ? data.location.model.list(activeLoc)?.find((m) => m.providerID === cur.providerID && m.id === cur.modelID) : undefined
+            const vis = mod.checkVisionSupport(modelInfo)
+            toast.show({
+              variant: vis.supported ? "success" : "warning",
+              title: vis.supported ? "Image attached" : "Attached (non-vision model)",
+              message: vis.supported ? res.attachment.chipLabel : `${res.attachment.chipLabel} — ${vis.warning}`,
+              duration: 7000,
+            })
+          })
+        },
+      },
+      {
+        name: "mitsu.ci_fix",
+        title: "Fetch failed GitHub Actions logs & repair locally (/ci-fix [run-id|--branch <name>])",
+        slash: { name: "ci-fix", arguments: true as const },
+        category: "Hyper-Dev",
+        run: (input?: string) => {
+          const dir = location.ref?.directory ?? data.location.default()?.directory ?? process.cwd()
+          toast.show({ variant: "info", title: "/ci-fix", message: "Fetching failed GitHub Actions run logs..." })
+          void import("@mitsucode/core/mitsu/ci-pr").then((mod) => {
+            const res = mod.prepareCiFix(dir, input ?? "")
+            if (!res.ok || !res.prompt) {
+              toast.show({ variant: "warning", title: "/ci-fix", message: res.message, duration: 8000 })
+              return
+            }
+            const composer = promptRef.current
+            if (composer) {
+              composer.set({ text: res.prompt, files: [], agents: [], pasted: [] })
+              composer.submit()
+            }
+            toast.show({ variant: "success", title: "/ci-fix dispatched", message: res.message, duration: 6000 })
+          })
+        },
+      },
+      {
+        name: "mitsu.pr",
+        title: "Generate & create security-checked GitHub PR (/pr [title] [--draft] [--base <branch>])",
+        slash: { name: "pr", arguments: true as const },
+        category: "Hyper-Dev",
+        run: (input?: string) => {
+          const dir = location.ref?.directory ?? data.location.default()?.directory ?? process.cwd()
+          void import("@mitsucode/core/mitsu/ci-pr").then((mod) => {
+            const prep = mod.preparePullRequest(dir, input ?? "")
+            if (!prep.ok) {
+              toast.show({
+                variant: prep.blockedBySecrets ? "error" : "warning",
+                title: prep.blockedBySecrets ? "GUARD blocked /pr" : "/pr",
+                message: prep.message,
+                duration: 10000,
+              })
+              return
+            }
+            if (!prep.canCreateWithGh) {
+              toast.show({ variant: "info", title: "/pr Markdown generated", message: prep.message.slice(0, 600), duration: 10000 })
+              return
+            }
+            const created = mod.createPullRequestWithGh(dir, {
+              title: prep.title!,
+              body: prep.body!,
+              baseBranch: prep.baseBranch,
+              draft: (input ?? "").includes("--draft"),
+            })
+            toast.show({
+              variant: created.ok ? "success" : "warning",
+              title: created.ok ? "Pull Request created" : "/pr failed",
+              message: created.message,
+              duration: 9000,
+            })
+          })
+        },
+      },
+      {
+        name: "mitsu.memory",
+        title: "Compact project memory <= 300 tokens (/memory [show|add|remove|auto on|off|prune|clear])",
+        slash: { name: "memory", arguments: true as const },
+        category: "System",
+        run: (input?: string) => {
+          const dir = location.ref?.directory ?? data.location.default()?.directory ?? process.cwd()
+          void import("@mitsucode/core/mitsu/memory").then((mod) => {
+            const res = mod.executeMemoryCommand(dir, input)
+            toast.show({ variant: res.variant, title: res.title, message: res.message, duration: 8000 })
+          })
+        },
+      },
+      {
+        name: "mitsu.proxy",
+        title: "Local HTTP/HTTPS terminal proxy (/proxy [start|stop|status|list|show|replay|send|ca|clear])",
+        slash: { name: "proxy", arguments: true as const },
+        category: "Security",
+        run: (input?: string) => {
+          const dir = location.ref?.directory ?? data.location.default()?.directory ?? process.cwd()
+          const tokens = (input ?? "").trim().split(/\s+/).filter(Boolean)
+          const sub = (tokens[0] ?? "status").toLowerCase()
+          void import("@mitsucode/core/mitsu/proxy").then(async (mod) => {
+            const mgr = mod.getProxyManager()
+            if (sub === "start") {
+              const mitm = tokens.includes("--mitm")
+              const portArg = tokens.slice(1).find((t) => /^\d+$/.test(t))
+              const res = await mgr.start({ port: portArg ? Number(portArg) : 8080, mitm, workspaceRoot: dir })
+              toast.show({ variant: res.ok ? "success" : "error", title: "/proxy start", message: res.message, duration: 8000 })
+              return
+            }
+            if (sub === "stop") {
+              await mgr.stop()
+              toast.show({ variant: "warning", title: "/proxy stopped", message: "Proxy server and sockets closed." })
+              return
+            }
+            if (sub === "clear") {
+              mgr.clear()
+              toast.show({ variant: "info", title: "/proxy cleared", message: "Traffic log cleared." })
+              return
+            }
+            if (sub === "ca") {
+              const ca = mod.ensureProxyCa()
+              toast.show({ variant: ca.ok ? "info" : "warning", title: "/proxy CA", message: ca.message, duration: 9000 })
+              return
+            }
+            if (sub === "list") {
+              const items = mgr.list(tokens.slice(1).join(" "))
+              toast.show({ variant: "info", title: `/proxy list (${items.length})`, message: mod.formatProxyList(items), duration: 9000 })
+              return
+            }
+            if (sub === "show") {
+              const id = Number(tokens[1])
+              const ex = mgr.get(id)
+              toast.show({
+                variant: ex ? "info" : "warning",
+                title: ex ? `Exchange #${ex.id}` : "/proxy show",
+                message: ex ? `${ex.method} ${ex.url} -> ${ex.status} (${ex.responseSize}B)\n${ex.responseBody.slice(0, 400)}` : `Exchange #${tokens[1] ?? "?"} not found.`,
+                duration: 9000,
+              })
+              return
+            }
+            if (sub === "replay") {
+              const id = Number(tokens[1])
+              const headers: Record<string, string> = {}
+              let method: string | undefined
+              let body: string | undefined
+              for (let i = 2; i < tokens.length; i++) {
+                if (tokens[i] === "-X" && tokens[i + 1]) method = tokens[++i]
+                else if (tokens[i] === "-H" && tokens[i + 1]) {
+                  const h = tokens[++i]!.replace(/^["']|["']$/g, "")
+                  const idx = h.indexOf(":")
+                  if (idx > 0) headers[h.slice(0, idx).trim()] = h.slice(idx + 1).trim()
+                } else if (tokens[i] === "-d" && tokens[i + 1]) body = tokens[++i]
+              }
+              const res = await mgr.replay(id, { method, headers, body, workspaceRoot: dir })
+              toast.show({ variant: res.ok ? "success" : "warning", title: "/proxy replay", message: res.message, duration: 9000 })
+              return
+            }
+            if (sub === "send") {
+              const id = Number(tokens[1])
+              const target = tokens[2] === "exploit-dev" ? "exploit-dev" : "sec-audit"
+              const snap = mgr.buildSubagentSnapshot(id, target)
+              if (snap.ok && snap.prompt && promptRef.current) {
+                promptRef.current.set({ text: snap.prompt, files: [], agents: [], pasted: [] })
+                promptRef.current.submit()
+              }
+              toast.show({ variant: snap.ok ? "info" : "warning", title: "/proxy send", message: snap.message })
+              return
+            }
+            const st = mgr.getStatus()
+            toast.show({
+              variant: "info",
+              title: st.running ? `/proxy running (127.0.0.1:${st.port})` : "/proxy stopped",
+              message: st.running ? `Exchanges: ${st.exchangeCount} · MITM: ${st.mitm ? "ON" : "OFF"}` : "Start with `/proxy start [port] [--mitm]`.",
+            })
+          })
+        },
+      },
+      {
+        name: "mitsu.fuzz",
+        title: "0-token async web fuzzer (/fuzz <url> [-w builtin:common|api|files|params|headers|<file>])",
+        slash: { name: "fuzz", arguments: true as const },
+        category: "Security",
+        run: (input?: string) => {
+          const dir = location.ref?.directory ?? data.location.default()?.directory ?? process.cwd()
+          void import("@mitsucode/core/mitsu/fuzz").then(async (mod) => {
+            const parsed = mod.parseFuzzCommandArgs(input ?? "")
+            if ("error" in parsed) {
+              toast.show({ variant: "warning", title: "/fuzz", message: parsed.error, duration: 8000 })
+              return
+            }
+            toast.show({ variant: "info", title: "/fuzz running...", message: `Target: ${parsed.url} (${parsed.wordlist ?? "builtin:common"})` })
+            const res = await mod.runFuzzer({ ...parsed, workspaceRoot: dir })
+            toast.show({
+              variant: res.ok ? (res.hits.length > 0 ? "success" : "info") : "warning",
+              title: res.ok ? `/fuzz done (${res.hits.length} hits)` : "/fuzz blocked",
+              message: mod.formatFuzzReport(res).slice(0, 700),
+              duration: 10000,
+            })
+          })
+        },
+      },
+      {
+        name: "mitsu.rev",
+        title: "0-token binary triage ELF/PE/Mach-O (/rev <file> [--strings|--sections|--imports|--disasm <sym>|--json])",
+        slash: { name: "rev", arguments: true as const },
+        category: "Security",
+        run: (input?: string) => {
+          const dir = location.ref?.directory ?? data.location.default()?.directory ?? process.cwd()
+          const tokens = (input ?? "").trim().split(/\s+/).filter(Boolean)
+          if (tokens.length === 0) {
+            toast.show({ variant: "warning", title: "Usage: /rev <file>", message: "Example: /rev ./bin/app --strings --imports" })
+            return
+          }
+          void import("@mitsucode/core/mitsu/rev").then((mod) => {
+            const fileArg = tokens.find((t) => !t.startsWith("-"))
+            if (!fileArg) {
+              toast.show({ variant: "warning", title: "/rev", message: "Provide a binary file path." })
+              return
+            }
+            const disasmIdx = tokens.indexOf("--disasm")
+            if (disasmIdx >= 0 && tokens[disasmIdx + 1]) {
+              const dis = mod.disassembleSymbol(fileArg, tokens[disasmIdx + 1]!)
+              toast.show({ variant: dis.ok ? "info" : "warning", title: `/rev --disasm ${tokens[disasmIdx + 1]}`, message: dis.output.slice(0, 700), duration: 10000 })
+              return
+            }
+            try {
+              const report = mod.analyzeBinaryFile(fileArg, { workspaceRoot: dir })
+              const out = tokens.includes("--json")
+                ? JSON.stringify(report, null, 2).slice(0, 700)
+                : mod.formatRevReport(report, {
+                    strings: tokens.includes("--strings"),
+                    sections: !tokens.includes("--no-sections"),
+                    imports: tokens.includes("--imports"),
+                  })
+              toast.show({ variant: "info", title: `/rev ${report.format} (${report.arch})`, message: out.slice(0, 800), duration: 10000 })
+            } catch (err) {
+              toast.show({ variant: "error", title: "/rev failed", message: err instanceof Error ? err.message : String(err) })
+            }
+          })
+        },
+      },
+      {
+        name: "mitsu.update",
+        title: "Check or install MitsuCode v1.0.0 release updates (/update [check])",
+        slash: { name: "update", arguments: true as const },
+        category: "System",
+        run: (input?: string) => {
+          const checkOnly = (input ?? "").trim().toLowerCase() === "check" || (input ?? "").trim() === ""
+          toast.show({ variant: "info", title: "/update", message: "Checking GitHub Releases..." })
+          void import("@mitsucode/core/mitsu/updater").then(async (mod) => {
+            const res = await mod.runMitsuSelfUpdate({ checkOnly })
+            toast.show({ variant: res.ok ? "info" : "warning", title: "/update", message: res.message, duration: 8000 })
+          })
+        },
+      },
+      {
+        name: "mitsu.lazy_mcp",
+        title: "Lazy TPM-safe MCP servers (/mcp [list|add|remove|connect|disconnect|tools|call])",
+        slash: { name: "mcp", arguments: true as const },
+        category: "System",
+        run: (input?: string) => {
+          const dir = location.ref?.directory ?? data.location.default()?.directory ?? process.cwd()
+          const tokens: string[] = (input ?? "").match(/(?:[^\s"']+|"[^"]*"|'[^']*')+/g) ?? []
+          const unq = (s: string) => s.replace(/^["']|["']$/g, "")
+          const sub = (tokens[0] ?? "list").toLowerCase()
+          void import("@mitsucode/core/mitsu/lazy-mcp").then(async (mod) => {
+            const mgr = mod.getLazyMcpManager()
+            mgr.syncFromDisk(dir)
+            if (sub === "list") {
+              const list = mgr.listServers()
+              const msg = list.length === 0
+                ? "No MCP servers configured. Add with `/mcp add <name> --stdio \"<cmd>\"` or `--url \"<http>\"`."
+                : list.map((s) => `${s.name} [${s.transport}] ${s.state} (${s.toolCount} tools)`).join("\n")
+              toast.show({ variant: "info", title: `/mcp servers (${list.length})`, message: msg, duration: 8000 })
+              return
+            }
+            if (sub === "add" && tokens[1]) {
+              const name = unq(tokens[1])
+              const stdioIdx = tokens.indexOf("--stdio")
+              const urlIdx = tokens.indexOf("--url")
+              if (stdioIdx >= 0 && tokens[stdioIdx + 1]) {
+                const parts = unq(tokens[stdioIdx + 1]!).split(/\s+/).filter(Boolean)
+                const cfg = { type: "stdio" as const, command: parts[0]!, args: parts.slice(1) }
+                mod.saveMcpServerConfig(name, cfg, { workspaceRoot: dir })
+                mgr.registerInMemory(name, cfg)
+                toast.show({ variant: "success", title: `/mcp added ${name}`, message: `Saved stdio server: ${parts.join(" ")}` })
+                return
+              }
+              if (urlIdx >= 0 && tokens[urlIdx + 1]) {
+                const cfg = { type: "http" as const, url: unq(tokens[urlIdx + 1]!) }
+                mod.saveMcpServerConfig(name, cfg, { workspaceRoot: dir })
+                mgr.registerInMemory(name, cfg)
+                toast.show({ variant: "success", title: `/mcp added ${name}`, message: `Saved HTTP server: ${cfg.url}` })
+                return
+              }
+              toast.show({ variant: "warning", title: "Usage: /mcp add <name>", message: "Pass --stdio \"<cmd args>\" or --url \"<http...>\"" })
+              return
+            }
+            if (sub === "remove" && tokens[1]) {
+              const name = unq(tokens[1])
+              mgr.disconnect(name)
+              const removed = mod.removeMcpServerConfig(name, { workspaceRoot: dir })
+              toast.show({ variant: removed ? "success" : "warning", title: `/mcp remove ${name}`, message: removed ? "Removed server." : "Server not found." })
+              return
+            }
+            if (sub === "connect" && tokens[1]) {
+              const res = await mgr.connect(unq(tokens[1]))
+              toast.show({ variant: res.ok ? "success" : "error", title: `/mcp connect`, message: res.message, duration: 8000 })
+              return
+            }
+            if (sub === "disconnect" && tokens[1]) {
+              const ok = mgr.disconnect(unq(tokens[1]))
+              toast.show({ variant: ok ? "warning" : "info", title: `/mcp disconnect`, message: ok ? `Disconnected ${unq(tokens[1])}.` : "Server not found." })
+              return
+            }
+            if (sub === "tools") {
+              const tools = mgr.listTools(tokens[1] ? unq(tokens[1]) : undefined)
+              toast.show({
+                variant: "info",
+                title: `/mcp tools (${tools.length})`,
+                message: tools.length > 0 ? tools.slice(0, 20).map((t) => `${t.server}.${t.tool.name}: ${t.tool.description ?? ""}`).join("\n") : "No connected MCP tools.",
+                duration: 9000,
+              })
+              return
+            }
+            if (sub === "call" && tokens[1] && tokens[2]) {
+              const argsRaw = tokens.slice(3).join(" ")
+              const parsedArgs = argsRaw ? (JSON.parse(argsRaw) as Record<string, unknown>) : {}
+              const res = await mgr.callTool(unq(tokens[1]), unq(tokens[2]), parsedArgs)
+              toast.show({ variant: res.ok ? "success" : "warning", title: `/mcp call`, message: res.message.slice(0, 700), duration: 9000 })
+              return
+            }
+            toast.show({ variant: "warning", title: "Usage: /mcp", message: "list | add <name> --stdio|--url | remove <name> | connect <name> | disconnect <name> | tools | call <srv> <tool> [json]" })
+          })
+        },
+      },
       {
         name: "mitsu.katana",
         title: "Katana SDF backdrop (/katana [theme <crimson|oni|moonlight|sakura|ghost>|animated|static|reactive|intro on|off|dim <0-100>|off])",

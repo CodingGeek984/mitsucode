@@ -1,7 +1,13 @@
 import fs from "node:fs"
 import path from "node:path"
 import { resolveAuditsDir } from "./audit-state.js"
+import { checkGhEnvironment } from "./ci-pr.js"
+import { detectClipboardImageTool } from "./clipboard-attach.js"
+import { getLazyMcpManager } from "./lazy-mcp.js"
+import { loadProjectMemory, MAX_MEMORY_TOKENS } from "./memory.js"
+import { detectBrowserEngine } from "./peek.js"
 import { resolveMitsuConfigDir } from "./provider-errors.js"
+import { detectReTools } from "./rev.js"
 import { resolvePreCommitHookPath } from "./precommit-hook.js"
 import { checkDockerStatus } from "./sandbox.js"
 import { detectDiagnosticTools, type ToolAvailability } from "./tools-bridge.js"
@@ -42,6 +48,15 @@ export interface DoctorReport {
     readonly gitRepo: boolean
     readonly installed: boolean
     readonly path: string
+  }
+  readonly capabilities: {
+    readonly browser: string | null
+    readonly clipboardImage: string | null
+    readonly ghCli: boolean
+    readonly reTools: readonly string[]
+    readonly mcpConnected: number
+    readonly memoryTokens: number
+    readonly memoryMaxTokens: number
   }
 }
 
@@ -133,6 +148,15 @@ export async function runDoctor(
     hookInstalled = false
   }
 
+  const browser = detectBrowserEngine()
+  const clip = detectClipboardImageTool()
+  const gh = checkGhEnvironment(root)
+  const reTools = detectReTools()
+  const mcpMgr = getLazyMcpManager()
+  mcpMgr.syncFromDisk(root)
+  const mcpConnected = mcpMgr.listServers().filter((s) => s.state === "connected").length
+  const memState = loadProjectMemory(root)
+
   return {
     version: MITSUCODE_VERSION,
     opencodeProtocol,
@@ -150,6 +174,15 @@ export async function runDoctor(
       installed: hookInstalled,
       path: hookPath,
     },
+    capabilities: {
+      browser: browser ? `${browser.name} (${browser.engine})` : null,
+      clipboardImage: clip.tool,
+      ghCli: gh.ghInstalled && gh.authenticated,
+      reTools,
+      mcpConnected,
+      memoryTokens: memState.estimatedTokens,
+      memoryMaxTokens: MAX_MEMORY_TOKENS,
+    },
   }
 }
 
@@ -165,6 +198,12 @@ export function formatDoctorReport(report: DoctorReport): string {
     `Workspace Dir  : ${report.paths.workspaceMitsuDir}`,
     `Docker Sandbox : ${report.docker.available ? `OK (${report.docker.version})` : report.docker.message}`,
     `Git Pre-Commit : ${!report.preCommitHook.gitRepo ? "not a git repo" : report.preCommitHook.installed ? "installed & executable" : "not installed (run /guard hook install)"}`,
+    `Peek Browser   : ${report.capabilities.browser ?? "not found (install Chrome/Chromium/Edge)"}`,
+    `Clipboard IMG  : ${report.capabilities.clipboardImage ?? "none (install wl-paste/xclip/pngpaste)"}`,
+    `GitHub CLI (gh): ${report.capabilities.ghCli ? "OK (authenticated)" : "not ready (install gh & run gh auth login)"}`,
+    `RE Tools (/rev): ${report.capabilities.reTools.join(", ") || "native TS parser only"}`,
+    `Lazy MCP (/mcp): ${report.capabilities.mcpConnected} connected`,
+    `Project Memory : ${report.capabilities.memoryTokens} / ${report.capabilities.memoryMaxTokens} tokens`,
     "",
     "Provider Reachability & Latency:",
     ...report.providers.map((p) =>

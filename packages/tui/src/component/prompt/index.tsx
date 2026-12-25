@@ -620,12 +620,50 @@ export function Prompt(props: PromptProps) {
           event?.preventDefault()
           event?.stopPropagation()
           return enqueuePaste(async (changed) => {
+            const clipMod = await import("@mitsucode/core/mitsu/clipboard-attach")
+            const nativeImg = clipMod.readClipboardImageBytes()
+            if (changed()) return
+            if (nativeImg) {
+              const staged = clipMod.stageImageAttachment({
+                bytes: nativeImg.bytes,
+                existingCount: store.prompt.files?.length ?? 0,
+              })
+              if (!staged.ok) {
+                toast.show({ variant: "warning", title: "Image attachment skipped", message: staged.error })
+                return
+              }
+              pasteAttachment({
+                filename: staged.attachment.chipLabel,
+                uri: staged.attachment.dataUri,
+                path: staged.attachment.path,
+              })
+              const cur = local.model.current()
+              const activeLoc = data.location.default()
+              const modelInfo = cur && activeLoc ? data.location.model.list(activeLoc)?.find((m) => m.providerID === cur.providerID && m.id === cur.modelID) : undefined
+              const vis = clipMod.checkVisionSupport(modelInfo)
+              if (!vis.supported && vis.warning) {
+                toast.show({ variant: "warning", title: "Vision not supported", message: vis.warning, duration: 7000 })
+              } else {
+                toast.show({ variant: "info", title: "Image attached", message: staged.attachment.chipLabel })
+              }
+              return
+            }
             const content = await clipboard.read()
             if (changed()) return
             if (content?.mime.startsWith("image/")) {
+              const rawBytes = new Uint8Array(Buffer.from(content.data, "base64"))
+              const staged = clipMod.stageImageAttachment({
+                bytes: rawBytes,
+                existingCount: store.prompt.files?.length ?? 0,
+              })
+              if (!staged.ok) {
+                toast.show({ variant: "warning", title: "Image attachment skipped", message: staged.error })
+                return
+              }
               pasteAttachment({
-                filename: "clipboard",
-                uri: `data:${content.mime};base64,${content.data}`,
+                filename: staged.attachment.chipLabel,
+                uri: staged.attachment.dataUri,
+                path: staged.attachment.path,
               })
               return
             }

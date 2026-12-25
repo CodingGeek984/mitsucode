@@ -181,12 +181,12 @@ All engines below run **locally at 0 LLM tokens** before invoking any model:
 
 | Category | Slash Commands |
 | :--- | :--- |
-| **Vibe-Coding** | `/map [refresh\|stats]`, `/sprint [on\|off\|<task>]`, `/live [start\|stop\|status]`, `/swarm [split\|--race\|status\|diff\|merge\|clean]`, `/blueprint <stack>`, `/verify [on\|off\|status\|<cmd>]`, `/pin`, `/review`, `/commit`, `/init` |
-| **OSINT & Pentest** | `/scope [add\|remove\|list\|clear]`, `/guard [strict\|normal\|off]`, `/osint <target>`, `/pentest <url>`, `/probe <localhost-url>`, `/jwt <token>`, `/scan`, `/deps`, `/tools`, `/findings [clear]`, `/audit-report` |
+| **Vibe-Coding** | `/map [refresh\|stats]`, `/sprint [on\|off\|<task>]`, `/live [start\|stop\|status\|peek on\|off]`, `/peek [url\|stop\|console\|network\|shot\|fix]`, `/attach [<path>\|clear]`, `/ci-fix [run-id\|--branch]`, `/pr [title] [--draft] [--base]`, `/swarm [split\|--race\|status\|diff\|merge\|clean]`, `/blueprint <stack>`, `/verify [on\|off\|status\|<cmd>]`, `/pin`, `/review`, `/commit`, `/init` |
+| **OSINT & Pentest** | `/scope [add\|remove\|list\|clear]`, `/guard [strict\|normal\|off]`, `/osint <target>`, `/pentest <url>`, `/probe <localhost-url>`, `/proxy [start\|stop\|list\|show\|replay\|send\|ca]`, `/fuzz <url> [-w builtin:*]`, `/rev <file> [--strings\|--sections\|--imports\|--disasm]`, `/jwt <token>`, `/scan`, `/deps`, `/tools`, `/findings [clear]`, `/audit-report` |
 | **Red-Team & State** | `/engagement [new\|use\|list]`, `/status`, `/hosts`, `/vulns`, `/creds`, `/mode [guided\|auto\|free]`, `/sandbox [on\|off\|status]` |
-| **System & TUI** | `/lang [auto\|<code>\|list]`, `/katana [theme <crimson\|oni\|moonlight\|sakura\|ghost>\|animated\|static\|reactive\|intro on\|off\|dim <0-100>\|off]`, `/models`, `/connect`, `/agents`, `/doctor`, `/ctx`, `/themes`, `/server-status` |
+| **System & TUI** | `/lang [auto\|<code>\|list]`, `/katana [theme <crimson\|oni\|moonlight\|sakura\|ghost>\|animated\|static\|reactive\|intro on\|off\|dim <0-100>\|off]`, `/memory [show\|add\|remove\|auto\|prune\|clear]`, `/mcp [list\|add\|remove\|connect\|disconnect\|tools\|call]`, `/update [check]`, `/models`, `/connect`, `/agents`, `/doctor`, `/ctx`, `/themes`, `/server-status` |
 
-**Keybinds:** `shift+tab` switch mode (`Vibe-Build` ↔ `Sec-Audit`) · `ctrl+p` command palette · `ctrl+f` findings panel · `ctrl+t` time-travel checkpoints.
+**Keybinds:** `shift+tab` switch mode (`Vibe-Build` ↔ `Sec-Audit`) · `ctrl+v` paste text or clipboard screenshots · `ctrl+p` command palette · `ctrl+f` findings panel · `ctrl+t` time-travel checkpoints.
 
 ---
 

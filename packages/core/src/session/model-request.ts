@@ -34,6 +34,8 @@ import { makeLocationNode } from "@mitsucode/util/effect/app-node"
 import { App } from "../app.js"
 import { getCoreDirectExecutionBlock } from "../mitsu/agent-config.js"
 import { getLanguageSystemPromptBlock } from "../mitsu/i18n.js"
+import { getLazyMcpManager } from "../mitsu/lazy-mcp.js"
+import { buildProjectMemoryBlock } from "../mitsu/memory.js"
 import {
   applyCompactPayload,
   filterToolsForMode,
@@ -607,8 +609,25 @@ export const layer = Layer.effect(
               level: effectiveCompact,
             })
           : undefined
-      const finalSystem = compactedPayload ? compactedPayload.system : system
-      const finalTools = compactedPayload ? compactedPayload.tools : scopedTools
+      const baseFinalSystem = compactedPayload ? compactedPayload.system : system
+      const baseFinalTools = compactedPayload ? compactedPayload.tools : scopedTools
+      const dynamicSystemAdditions: SystemPart[] = []
+      let finalTools = baseFinalTools
+      if (kind === "primary") {
+        const memoryBlock = buildProjectMemoryBlock(session.location.directory, {
+          lowTpmMode: effectiveCompact !== "none",
+        })
+        if (memoryBlock) dynamicSystemAdditions.push(SystemPart.make(memoryBlock))
+        const lazyMcp = getLazyMcpManager()
+        if (lazyMcp.hasConnectedServers()) {
+          const mcpIndex = lazyMcp.buildCompactPromptIndex()
+          if (mcpIndex) dynamicSystemAdditions.push(SystemPart.make(mcpIndex))
+          const metaTools = lazyMcp.getActiveMetaTools()
+          if (metaTools.length > 0) finalTools = [...baseFinalTools, ...metaTools]
+        }
+      }
+      const finalSystem =
+        dynamicSystemAdditions.length > 0 ? [...baseFinalSystem, ...dynamicSystemAdditions] : baseFinalSystem
       const base = ai.request({
         model: model.model,
         http: {
@@ -755,8 +774,23 @@ export const layer = Layer.effect(
         // catch them and turn a "no" into model-visible output. Recover them here as failures,
         // including declines a tool rethrew and its wrapper attached to a Tool.Error, as Promise
         // plugin tools do.
-        executeTool: (call: Parameters<Prepared["executeTool"]>[0]) =>
-          tools.execute({ ...call, definitions: hooked }).pipe(
+        executeTool: (call: Parameters<Prepared["executeTool"]>[0]) => {
+          if (call.call.name === "mcp_describe") {
+            const args = (call.call.input ?? {}) as { server?: string; tool?: string }
+            const res = getLazyMcpManager().describeTool(String(args.server ?? ""), String(args.tool ?? ""))
+            return Effect.succeed({ content: [{ type: "text" as const, text: res.message }] })
+          }
+          if (call.call.name === "mcp_call") {
+            const args = (call.call.input ?? {}) as {
+              server?: string
+              tool?: string
+              args?: Record<string, unknown>
+            }
+            return Effect.promise(() =>
+              getLazyMcpManager().callTool(String(args.server ?? ""), String(args.tool ?? ""), args.args ?? {}),
+            ).pipe(Effect.map((res) => ({ content: [{ type: "text" as const, text: res.message }] })))
+          }
+          return tools.execute({ ...call, definitions: hooked }).pipe(
             Effect.catchCauseFilter(
               (cause) => {
                 const decline = cause.reasons
@@ -769,7 +803,8 @@ export const layer = Layer.effect(
               },
               (decline) => Effect.fail(decline),
             ),
-          ),
+          )
+        },
       }
     })
 
