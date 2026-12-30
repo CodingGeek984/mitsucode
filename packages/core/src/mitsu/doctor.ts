@@ -22,7 +22,7 @@ import {
   type UpstreamProtocolVersionInfo,
 } from "./upstream-protocol-version.js"
 
-export const MITSUCODE_VERSION = "1.0.0"
+export const MITSUCODE_VERSION = "1.1.0"
 
 export interface ProviderLatencyCheck {
   readonly name: string

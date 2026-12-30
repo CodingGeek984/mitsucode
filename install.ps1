@@ -1,7 +1,7 @@
-﻿# MitsuCode v1.0.0 — One-line standalone installer for Windows (PowerShell 5.1 & 7+)
+﻿# MitsuCode v1.1.0 — One-line standalone installer for Windows (PowerShell 5.1 & 7+)
 # Usage:
-#   irm https://raw.githubusercontent.com/<owner>/mitsucode/main/install.ps1 | iex
-#   powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://raw.githubusercontent.com/<owner>/mitsucode/main/install.ps1 | iex"
+#   irm https://raw.githubusercontent.com/CodingGeek984/mitsucode/main/install.ps1 | iex
+#   powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://raw.githubusercontent.com/CodingGeek984/mitsucode/main/install.ps1 | iex"
 
 [CmdletBinding()]
 param(
@@ -21,10 +21,10 @@ try {
 }
 
 if ([string]::IsNullOrWhiteSpace($Repo)) {
-    $Repo = "<owner>/mitsucode"
+    $Repo = "CodingGeek984/mitsucode"
 }
 
-$DefaultVersion = "v1.0.0"
+$DefaultVersion = "v1.1.0"
 if ([string]::IsNullOrWhiteSpace($InstallDir)) {
     $LocalBase = if ($env:LOCALAPPDATA) { $env:LOCALAPPDATA } else { Join-Path $HOME "AppData\Local" }
     $InstallDir = Join-Path $LocalBase "MitsuCode\bin"

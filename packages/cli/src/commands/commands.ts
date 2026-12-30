@@ -79,7 +79,7 @@ const Root = Spec.make(
       : "mitsucode",
   {
     description:
-      "MitsuCode v1.0.0 — Unified CLI/TUI for Vibe-Build (/map, /spec, /undo, /redo, /watch-comments, /db, /duel, /voice, /cost, /sprint, /live, /peek, /swarm, /blueprint, /verify), OSINT & Recon (/osint), Pentest & Red-Team (/pentest, /scope, /cloud, /pcap, /report html, /rule, /proxy, /fuzz, /rev, /jwt, /tools, /engagement), Headless Unix-Pipes (`stdin | mitsucode -p \"...\" --json --no-tools --read-only --quiet`), and OPSEC/Hardening (/sandbox, /memory, /mcp, /doctor)",
+      "MitsuCode v1.1.0 — Unified CLI/TUI for Vibe-Build (/map, /spec, /undo, /redo, /watch-comments, /db, /duel, /voice, /cost, /sprint, /live, /peek, /swarm, /blueprint, /verify), OSINT & Recon (/osint), Pentest & Red-Team (/pentest, /scope, /cloud, /pcap, /report html, /rule, /proxy, /fuzz, /rev, /jwt, /tools, /engagement), Headless Unix-Pipes (`stdin | mitsucode -p \"...\" --json --no-tools --read-only --quiet`), and OPSEC/Hardening (/sandbox, /memory, /mcp, /doctor)",
     params: {
       ...ServerParams,
       ...PermissionParams,
@@ -131,7 +131,7 @@ const Root = Spec.make(
   },
   commands: [
     Spec.make("upgrade", {
-      description: "Update MitsuCode v1.0.0 from GitHub Releases with SHA-256 verification",
+      description: "Update MitsuCode v1.1.0 from GitHub Releases with SHA-256 verification",
       aliases: ["update"],
       params: {
         target: Argument.String("target").pipe(
@@ -683,7 +683,7 @@ const Root = Spec.make(
       },
     }),
     Spec.make("doctor", {
-      description: "Run MitsuCode v1.0.0 self-diagnostics (version, providers latency, tools, Docker sandbox, pre-commit hook)",
+      description: "Run MitsuCode v1.1.0 self-diagnostics (version, providers latency, tools, Docker sandbox, pre-commit hook)",
       params: {
         directory: Argument.String("directory").pipe(
           Argument.withDescription("Workspace directory to inspect (defaults to current working directory)"),

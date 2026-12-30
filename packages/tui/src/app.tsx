@@ -1816,7 +1816,7 @@ function App() {
       },
       {
         name: "mitsu.doctor",
-        title: "Run MitsuCode v1.0.0 self-diagnostics (/doctor)",
+        title: "Run MitsuCode v1.1.0 self-diagnostics (/doctor)",
         slash: { name: "doctor" },
         category: "System",
         run: () => {
@@ -3131,7 +3131,7 @@ function App() {
       },
       {
         name: "mitsu.update",
-        title: "Check or install MitsuCode v1.0.0 release updates (/update [check])",
+        title: "Check or install MitsuCode v1.1.0 release updates (/update [check])",
         slash: { name: "update", arguments: true as const },
         category: "System",
         run: (input?: string) => {

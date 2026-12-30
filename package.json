@@ -1,8 +1,8 @@
 {
   "$schema": "https://json.schemastore.org/package.json",
   "name": "mitsucode",
-  "description": "MitsuCode v1.0.0 — local terminal AI agent for Hyper-Dev coding and built-in AppSec auditing",
-  "version": "1.0.0",
+  "description": "MitsuCode v1.1.0 — local terminal AI agent for Hyper-Dev coding and built-in AppSec auditing",
+  "version": "1.1.0",
   "private": true,
   "type": "module",
   "bin": {

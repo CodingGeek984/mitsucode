@@ -93,5 +93,13 @@ describe("cross-platform release build & installers", () => {
     expect(content).toContain("--version")
     expect(content).toContain("checksums.txt")
     expect(content).toContain("softprops/action-gh-release")
+    expect(content).toContain("scripts/generate-packages.ts")
+    expect(content).toContain("release-assets/packages/mitsucode.json")
+    expect(content).toContain("release-assets/packages/mitsucode.rb")
+    expect(content).toContain("release-assets/packages/PKGBUILD")
+    expect(content).toContain("release-assets/packages/.SRCINFO")
+    expect(content).toContain("contents: write")
+    // GitHub Actions forbids `secrets.*` directly in `if:` expressions
+    expect(content).not.toMatch(/^\s*if:.*secrets\./m)
   })
 })

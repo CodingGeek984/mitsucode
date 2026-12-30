@@ -28,7 +28,11 @@ export const UPSTREAM_OPENCODE_VERSION = DEFAULT_UPSTREAM_OPENCODE_VERSION
 export function useragent(app: Info) {
   const channel = app.channel === "local" ? "latest" : app.channel
   const version =
-    app.version === "local" || app.channel === "local" || app.version === "1.0.0" || app.name === "mitsucode"
+    app.version === "local" ||
+    app.channel === "local" ||
+    app.version === "1.0.0" ||
+    app.version === "1.1.0" ||
+    app.name === "mitsucode"
       ? getUpstreamProtocolVersion()
       : app.version
   const name = app.name === "mitsucode" ? "cli" : app.name

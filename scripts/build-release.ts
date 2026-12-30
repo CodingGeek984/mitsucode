@@ -82,7 +82,7 @@ async function main() {
   const skipRipgrep = process.argv.includes("--skip-ripgrep")
   const noArchive = process.argv.includes("--no-archive")
 
-  const rawVersion = (versionArg ?? process.env.MITSUCODE_VERSION ?? process.env.OPENCODE_VERSION ?? rootPkg.version ?? "1.0.0")
+  const rawVersion = (versionArg ?? process.env.MITSUCODE_VERSION ?? process.env.OPENCODE_VERSION ?? rootPkg.version ?? "1.1.0")
     .trim()
     .replace(/^v/i, "")
   const outdir = path.resolve(repoRoot, outdirArg ?? path.join("dist", "release"))
@@ -263,7 +263,7 @@ export default { path: file, sha256: ${JSON.stringify(ripgrep.sha256)} }`
         outfile,
         execArgv: [
           "--smol",
-          `--user-agent=opencode/latest/${rawVersion === "1.0.0" ? UPSTREAM_OPENCODE_VERSION : rawVersion}/cli`,
+          `--user-agent=opencode/latest/${UPSTREAM_OPENCODE_VERSION}/cli`,
           "--use-system-ca",
           "--no-warnings",
           "--",

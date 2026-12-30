@@ -96,7 +96,7 @@ function View(props: { context: Plugin.Context }) {
         <box flexGrow={1} />
         <Show when={visibility().version}>
           <box flexShrink={0}>
-            <text fg={props.context.theme.text.muted}>mitsucode 1.0.0</text>
+            <text fg={props.context.theme.text.muted}>mitsucode 1.1.0</text>
           </box>
         </Show>
       </box>

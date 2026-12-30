@@ -442,7 +442,7 @@ export class LazyMcpManager {
       await this.rpcRequest(conn, "initialize", {
         protocolVersion: "2024-11-05",
         capabilities: {},
-        clientInfo: { name: "MitsuCode", version: "1.0.0" },
+        clientInfo: { name: "MitsuCode", version: "1.1.0" },
       })
       this.sendNotification(conn, "notifications/initialized")
       const toolsRes = (await this.rpcRequest(conn, "tools/list", {})) as { tools?: McpToolSchema[] } | undefined

@@ -2,6 +2,32 @@
 
 Release notes for MitsuCode (including upstream base history), newest first.
 
+## [1.1.0] — 2026-12-30
+
+### Vibe-Coding & Speed
+- **`/undo` & `/redo`**: Content-addressed shadow snapshots (30 checkpoints / 50 MB cap) with manual-edit conflict detection, `/undo file`, and `/undo diff`.
+- **`/spec`**: Read-only architectural planning and step-by-step execution backed by `.mitsu/spec.md`.
+- **`/watch-comments`**: Multi-language `@mitsu:` file watcher with recursion guard.
+- **`/db`**: 0-token database inspector (`bun:sqlite`, `psql`, `mysql`, `redis-cli`) with strict read-only `GUARD` and secret redaction.
+- **`/duel`**: Parallel 2-model coding battle in isolated `git worktree` sandboxes.
+- **`/peek`, `ctrl+v` / `/attach`, `/ci-fix`, `/pr`, `/memory`**: Native CDP browser telemetry & frontend auto-fix, cross-platform clipboard image paste & file attachments, GitHub Actions/PR workflow with `GUARD` secret checks, and compact self-learning project memory (`<= 300` tokens).
+
+### Cybersecurity & Red-Team
+- **`/proxy`**: Native mini-Burp HTTP/HTTPS terminal proxy with `--mitm`, passive scanner, and request `replay`.
+- **`/fuzz`**: 0-token async web fuzzer with automatic Soft-404 calibration.
+- **`/rev`**: 0-token ELF/PE/Mach-O binary triage, sections/imports inspection, and entropy analyzer.
+- **`/cloud`**: 0-token static IaC & CI/CD security auditor (Dockerfile, Docker Compose, Kubernetes, Terraform, GitHub Actions).
+- **`/pcap`**: Native pure-TypeScript PCAP/PCAPNG parser (HTTP, DNS, TLS SNI, credentials, flags, C2 beaconing) with optional `tshark` bridge.
+- **`/report html`**: Autonomous offline XSS-safe interactive HTML security report with SVG charts.
+- **`/rule`**: Nuclei, YARA, and Sigma detection rule generator, 0-token validator, and `/scope`-gated local tester.
+
+### Voice, UX & Infra
+- **`/voice` & Mic Button**: Cross-platform voice vibe-coding with a clickable microphone button in the prompt input, instant auto-submit, and Groq Whisper / OpenAI / local `whisper.cpp` STT backends.
+- **`/cost`**: 0-token context X-Ray breakdown, live TPM safety gauge, and session cost/cache tracker.
+- **Unix-Pipes CLI**: Headless pipe mode (`stdin | mitsucode -p "..." --json --no-tools --read-only --quiet`) with clean exit codes and `EPIPE` handling.
+- **TPM-Safe `/mcp` & `mitsucode update`**: Lazy on-demand MCP servers (`stdio` + Streamable HTTP), SHA-256 verified self-updater, and automated Homebrew/Scoop/AUR package manifest generation in GitHub Releases.
+- **Fixes & Cleanup**: Removed legacy `/fallback` flow and fixed `FindingsOverlay` (`ctrl+f`) crash.
+
 ## [1.0.0] — 2026-12-23
 
 ### Highlights

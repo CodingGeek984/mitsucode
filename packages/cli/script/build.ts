@@ -233,7 +233,7 @@ export default { path: file, sha256: ${JSON.stringify(ripgrep.sha256)} }`
       outfile: path.join(outdir, name, "bin", binary),
       execArgv: [
         "--smol",
-        `--user-agent=opencode/${Script.channel === "local" ? "latest" : Script.channel}/${Script.version === "1.0.0" || Script.channel === "local" ? UPSTREAM_OPENCODE_VERSION : Script.version}/cli`,
+        `--user-agent=opencode/${Script.channel === "local" ? "latest" : Script.channel}/${Script.version === "1.0.0" || Script.version === "1.1.0" || Script.channel === "local" ? UPSTREAM_OPENCODE_VERSION : Script.version}/cli`,
         "--use-system-ca",
         "--no-warnings",
         "--",

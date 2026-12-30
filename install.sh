@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# MitsuCode v1.0.0 — One-line standalone installer for Linux & macOS
+# MitsuCode v1.1.0 — One-line standalone installer for Linux & macOS
 # Usage:
-#   curl -fsSL https://raw.githubusercontent.com/<owner>/mitsucode/main/install.sh | bash
-#   curl -fsSL https://raw.githubusercontent.com/<owner>/mitsucode/main/install.sh | bash -s -- --uninstall
+#   curl -fsSL https://raw.githubusercontent.com/CodingGeek984/mitsucode/main/install.sh | bash
+#   curl -fsSL https://raw.githubusercontent.com/CodingGeek984/mitsucode/main/install.sh | bash -s -- --uninstall
 
-REPO="${MITSUCODE_REPO:-<owner>/mitsucode}"
-DEFAULT_VERSION="v1.0.0"
+REPO="${MITSUCODE_REPO:-CodingGeek984/mitsucode}"
+DEFAULT_VERSION="v1.1.0"
 INSTALL_DIR="${MITSUCODE_INSTALL_DIR:-${HOME}/.mitsucode/bin}"
 BIN_NAME="mitsucode"
 UNINSTALL=0
@@ -37,21 +37,21 @@ fail()  { printf "%b[error]%b %s\n" "$C_CRIMSON" "$C_RESET" "$1" >&2; exit 1; }
 
 usage() {
   cat <<'EOF'
-MitsuCode v1.0.0 Installer (Linux & macOS)
+MitsuCode v1.1.0 Installer (Linux & macOS)
 
 Usage:
   install.sh [options]
 
 Options:
-  --version <tag>   Install a specific release tag (e.g. v1.0.0)
+  --version <tag>   Install a specific release tag (e.g. v1.1.0)
   --dir <path>      Override install directory (default: ~/.mitsucode/bin)
   --uninstall       Remove installed mitsucode binary
   -h, --help        Show this help message
 
 Environment variables:
-  MITSUCODE_VERSION       Release tag to install (default: latest GitHub release, fallback v1.0.0)
+  MITSUCODE_VERSION       Release tag to install (default: latest GitHub release, fallback v1.1.0)
   MITSUCODE_INSTALL_DIR   Install directory (default: ~/.mitsucode/bin)
-  MITSUCODE_REPO          GitHub repository slug (default: <owner>/mitsucode)
+  MITSUCODE_REPO          GitHub repository slug (default: CodingGeek984/mitsucode)
 EOF
 }
 

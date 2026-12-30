@@ -2,16 +2,12 @@
 
 # MitsuCode
 
-<p align="center">
-  <img src="./assets/mitsucode-banner.png" alt="MitsuCode" width="680" />
-</p>
-
 **AI Vibe-Coding & Security Engineering Agent in your terminal.**
 
 Hyper-speed code generation • Live auto-fix • Parallel git worktrees • Built-in OSINT, Pentest & Red-Team suite
 
 <p align="center">
-  <img src="https://img.shields.io/badge/release-v1.0.0-E11D48?style=flat-square" alt="Release v1.0.0" />
+  <img src="https://img.shields.io/badge/release-v1.1.0-E11D48?style=flat-square" alt="Release v1.1.0" />
   <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-18181B?style=flat-square" alt="License MIT" /></a>
   <img src="https://img.shields.io/badge/runtime-Bun%20%2F%20TypeScript-F43F5E?style=flat-square" alt="Bun / TypeScript" />
   <img src="https://img.shields.io/badge/models-Cloud%20%2B%20Ollama%20%2F%20vLLM-38BDF8?style=flat-square" alt="Cloud + Ollama / vLLM" />
@@ -24,7 +20,7 @@ Hyper-speed code generation • Live auto-fix • Parallel git worktrees • Bui
 
 **MitsuCode** is a local terminal AI agent built first and foremost for **hyper-speed vibe-coding** — taking you from prompt to verified, tested code in the fewest possible turns — paired with a built-in **OSINT, AppSec, and authorized pentesting engine**. Built as an open-source hard fork of [OpenCode](https://github.com/anomalyco/opencode) (MIT), MitsuCode adds a 0-token symbol indexer (`/map`), live dev-server error auto-fixing (`/live`), parallel git worktree execution (`/swarm`), local OpenAI-compatible LLM routing, full multi-language support (`auto` + all 63 OpenCode locales via `/lang`), and a subpixel 3D-lit Braille katana backdrop (`/katana`).
 
-> **v1.0.0** — Ships with the Hyper-Dev Vibe-Coding Engine (`/map`, `/sprint`, `/live`, `/swarm`, `/blueprint`), 0-token local security & OSINT tooling (`/osint`, `/pentest`, `/scan`, `/deps`, `/jwt`), auto-synced OpenCode v2 protocol compatibility with reactive retry, multi-language agent responses (`/lang`), and a subpixel SDF 3D-lit Braille katana with 5 themes.
+> **v1.1.0** — Ships with the full Vibe-Coding suite (`/undo`, `/redo`, `/spec`, `/watch-comments`, `/db`, `/duel`, `/peek`, `/ci-fix`, `/pr`, `/memory`, `/map`, `/sprint`, `/live`, `/swarm`), Red-Team & AppSec tools (`/proxy`, `/fuzz`, `/rev`, `/cloud`, `/pcap`, `/report html`, `/rule`, `/osint`, `/pentest`), `/voice` with clickable mic button, `/cost` X-Ray & TPM gauge, Unix-pipe mode, and Homebrew / Scoop / AUR release packages.
 
 <!-- Drop a terminal screenshot at ./assets/tui-preview.png and uncomment below:
 <p align="center">
@@ -69,34 +65,72 @@ Hyper-speed code generation • Live auto-fix • Parallel git worktrees • Bui
 
 ## Install
 
-Install a standalone **MitsuCode v1.0.0** binary with one command — **no Bun or Node.js required** (checksum-verified via SHA-256).
+Install a standalone **MitsuCode v1.1.0** binary with one command — **no Bun or Node.js required** (checksum-verified via SHA-256).
 
 **Linux & macOS (`curl`):**
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/<owner>/mitsucode/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/CodingGeek984/mitsucode/main/install.sh | bash
 ```
 
 **Windows (PowerShell):**
 
 ```powershell
-irm https://raw.githubusercontent.com/<owner>/mitsucode/main/install.ps1 | iex
+irm https://raw.githubusercontent.com/CodingGeek984/mitsucode/main/install.ps1 | iex
 ```
 
 **Windows (Command Prompt / CMD):**
 
 ```cmd
-powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://raw.githubusercontent.com/<owner>/mitsucode/main/install.ps1 | iex"
+powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://raw.githubusercontent.com/CodingGeek984/mitsucode/main/install.ps1 | iex"
 ```
 
-> **Update / Uninstall:** Re-run the install command above at any time to upgrade to the latest release. To uninstall cleanly, run `curl -fsSL https://raw.githubusercontent.com/<owner>/mitsucode/main/install.sh | bash -s -- --uninstall` (Linux/macOS) or `irm https://raw.githubusercontent.com/<owner>/mitsucode/main/install.ps1 | iex` with `$env:MITSUCODE_UNINSTALL="1"` (Windows).
+### Package Managers
+
+**Windows (Scoop — works immediately without adding a bucket):**
+
+```powershell
+scoop install https://github.com/CodingGeek984/mitsucode/releases/latest/download/mitsucode.json
+```
+
+**macOS & Linux (Homebrew):**
+
+```bash
+brew tap CodingGeek984/tap
+brew install mitsucode
+```
+
+<details>
+<summary><strong>Homebrew direct formula &amp; Arch Linux (AUR / PKGBUILD)</strong></summary>
+
+**Homebrew (directly from the release formula if the tap is not added yet):**
+
+```bash
+curl -fsSLO https://github.com/CodingGeek984/mitsucode/releases/latest/download/mitsucode.rb
+brew install --formula ./mitsucode.rb
+```
+
+**Arch Linux (PKGBUILD from GitHub Releases):**
+
+```bash
+mkdir -p /tmp/mitsucode-aur && cd /tmp/mitsucode-aur
+curl -fsSLO https://github.com/CodingGeek984/mitsucode/releases/latest/download/PKGBUILD
+makepkg -si
+```
+
+*(If published to AUR: `paru -S mitsucode-bin`)*
+
+</details>
+
+> **Self-update:** Run `mitsucode update` (or `mitsucode update --check`) at any time to upgrade in place with SHA-256 verification.
+> **Uninstall:** Run `curl -fsSL https://raw.githubusercontent.com/CodingGeek984/mitsucode/main/install.sh | bash -s -- --uninstall` (Linux/macOS) or `irm https://raw.githubusercontent.com/CodingGeek984/mitsucode/main/install.ps1 | iex` with `$env:MITSUCODE_UNINSTALL="1"` (Windows).
 > **Windows Tip:** For the sharpest 24-bit TrueColor & Braille katana rendering, run MitsuCode inside **Windows Terminal**.
 
 <details>
 <summary><strong>Build from source</strong> (requires Bun &gt;= 1.4, Git, and optionally Docker for <code>/sandbox</code>)</summary>
 
 ```bash
-git clone https://github.com/<owner>/mitsucode.git
+git clone https://github.com/CodingGeek984/mitsucode.git
 cd mitsucode
 bun install
 bun run build:release
@@ -118,7 +152,7 @@ bash scripts/install.sh
 ## Quick start
 
 ```bash
-mitsucode --version      # mitsucode v1.0.0
+mitsucode --version      # mitsucode v1.1.0
 mitsucode doctor         # verify OpenCode protocol sync, provider latency, tools, Docker, Voice & hooks
 mitsucode                # launch interactive TUI in current directory (alt+v for /voice, /cost for X-Ray)
 git diff | mitsucode -p "find bugs and security issues" --read-only --json

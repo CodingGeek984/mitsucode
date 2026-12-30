@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# MitsuCode v1.0.0 — Local source-checkout launcher installer (for building from git clone).
+# MitsuCode v1.1.0 — Local source-checkout launcher installer (for building from git clone).
 # For standalone binary installation without Bun/Node, use the root `install.sh` (Linux/macOS)
 # or `install.ps1` (Windows).
 set -euo pipefail
@@ -32,7 +32,7 @@ for arg in "$@"; do
       ;;
     -h|--help)
       cat <<'USAGE'
-MitsuCode v1.0.0 local release installer
+MitsuCode v1.1.0 local release installer
 
 Usage:
   bash scripts/install.sh [options]
@@ -96,7 +96,7 @@ trap 'rm -f "$TMP_LAUNCHER"' EXIT
 
 cat > "$TMP_LAUNCHER" <<EOF
 #!/usr/bin/env bash
-# MitsuCode v1.0.0 local release launcher — preserves caller PWD and SolidJS JSX preload.
+# MitsuCode v1.1.0 local release launcher — preserves caller PWD and SolidJS JSX preload.
 exec "$BUN_BIN" --preload "$PRELOAD" "$ENTRY" "\$@"
 EOF
 
@@ -119,7 +119,7 @@ for rc in "$HOME/.bashrc" "$HOME/.zshrc"; do
 done
 
 echo ""
-echo "MitsuCode v1.0.0 installed successfully:"
+echo "MitsuCode v1.1.0 installed successfully:"
 echo "  launcher : $LAUNCHER -> $ENTRY"
 echo "  bun      : $BUN_BIN"
 echo "  verify   : $("$LAUNCHER" --version 2>/dev/null || echo "run 'mitsucode --version'")"

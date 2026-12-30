@@ -183,9 +183,9 @@ describe("upstream-protocol-version", () => {
     expect(gatewayCalls).toBe(2)
     expect(registryCalls).toBe(1)
     expect(seenUserAgents).toEqual(["opencode/latest/2.6.7/cli", "opencode/latest/2.9.9/cli"])
-    // App.useragent dynamically reflects the refreshed version while MitsuCode branding stays 1.0.0
-    expect(App.useragent(App.make({ name: "cli", version: "1.0.0", channel: "local" }))).toBe("opencode/latest/2.9.9/cli")
-    expect(MITSUCODE_VERSION).toBe("1.0.0")
+    // App.useragent dynamically reflects the refreshed version while MitsuCode branding stays 1.1.0
+    expect(App.useragent(App.make({ name: "cli", version: "1.1.0", channel: "local" }))).toBe("opencode/latest/2.9.9/cli")
+    expect(MITSUCODE_VERSION).toBe("1.1.0")
   })
 
   test("reactive retry never loops if gateway keeps returning outdated error", async () => {
@@ -212,11 +212,11 @@ describe("upstream-protocol-version", () => {
     expect(gatewayCalls).toBe(2)
   })
 
-  test("doctor report displays OpenCode protocol version without changing MitsuCode 1.0.0", async () => {
+  test("doctor report displays OpenCode protocol version without changing MitsuCode 1.1.0", async () => {
     const report = await runDoctor(tmpDir, { skipNetwork: true })
     const formatted = formatDoctorReport(report)
-    expect(report.version).toBe("1.0.0")
+    expect(report.version).toBe("1.1.0")
     expect(formatted).toContain(`OpenCode protocol version: ${report.opencodeProtocol.version} (${report.opencodeProtocol.source})`)
-    expect(formatted).toContain("Version        : 1.0.0")
+    expect(formatted).toContain("Version        : 1.1.0")
   })
 })

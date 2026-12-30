@@ -211,7 +211,7 @@ export function ErrorComponent(props: { error: Error; reset: () => void; mode?: 
                   ? "Clipboard write failed. Try again or report the crash manually."
                   : "Copy the report and open a GitHub issue to help us fix this."}
             </text>
-            <text fg={colors.muted}>mitsucode 1.0.0</text>
+            <text fg={colors.muted}>mitsucode 1.1.0</text>
           </box>
         </Show>
       </box>
